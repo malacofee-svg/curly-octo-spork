@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""
+Communication ELM327 / OBDLink en CAN (ISO 15765 / ISO-TP) avec les calculateurs Renault.
+Le decoupage des trames est fait ici (AT CAF0) pour pouvoir envoyer des blocs de
+configuration de plus de 7 octets.
+"""
+import random
+import time
+
+try:
+    import serial
+    import serial.tools.list_ports
+except ImportError:  # pyserial absent : seul le mode simulation fonctionne
+    serial = None
+
+NRC = {
+    '10': 'Refus general', '11': 'Service non supporte', '12': 'Sous-fonction non supportee',
+    '13': 'Longueur de trame incorrecte', '21': 'Occupe, reessayer', '22': 'Conditions non correctes',
+    '24': 'Sequence incorrecte', '31': 'Valeur hors limites', '33': 'Acces securise refuse (verrouille)',
+    '35': 'Cle invalide', '36': 'Trop de tentatives', '37': 'Delai non ecoule',
+    '72': 'Erreur de programmation', '78': 'Reponse en attente',
+    '7E': 'Sous-fonction non supportee dans cette session',
+    '7F': 'Service non supporte dans cette session',
+}
+
+
+class ElmError(Exception):
+    pass
+
+
+def list_ports():
+    if serial is None:
+        return []
+    return [p.device + ' - ' + (p.description or '') for p in serial.tools.list_ports.comports()]
+
+
+class Elm:
+    def __init__(self, port, baud=38400, log=print):
+        if serial is None:
+            raise ElmError("Module 'pyserial' manquant : lance  py -m pip install pyserial")
+        self.log = log
+        self.port = port.split(' - ')[0].strip()
+        self.ser = serial.Serial(self.port, baud, timeout=0.1)
+        self.cur_tx = None
+        self.version = ''
+        self._init()
+
+    def close(self):
+        try:
+            self.ser.close()
+        except Exception:
+            pass
+
+    def _raw(self, cmd, timeout=3.0):
+        self.ser.reset_input_buffer()
+        self.ser.write((cmd + '\r').encode('ascii'))
+        buf = b''
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            chunk = self.ser.read(256)
+            if chunk:
+                buf += chunk
+                if b'>' in buf:
+                    break
+        txt = buf.decode('ascii', 'ignore').replace('>', '').replace('\r', '\n')
+        return '\n'.join(l.strip() for l in txt.split('\n') if l.strip() and l.strip() != cmd)
+
+    def at(self, cmd):
+        r = self._raw(cmd)
+        return r
+
+    def _init(self):
+        self._raw('ATZ', timeout=5)
+        time.sleep(0.5)
+        self.version = self._raw('ATI')
+        for c in ('ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0'):
+            self.at(c)
+        if 'ELM' not in self.version.upper() and 'STN' not in self.version.upper() \
+                and 'OBDLINK' not in self.version.upper():
+            raise ElmError("Pas de reponse ELM327 sur %s (recu : %r)" % (self.port, self.version))
+        self.log("Interface : %s" % self.version)
+
+    def set_ecu(self, tx, rx, baudrate=500000):
+        """Selectionne le calculateur (identifiants CAN emission/reception)."""
+        if self.cur_tx == (tx, rx):
+            return
+        self.at('ATSP6' if baudrate != 250000 else 'ATSP8')
+        for c in ('ATE0', 'ATH0', 'ATS0', 'ATAL', 'ATCAF0',
+                  'ATSH ' + tx, 'ATCRA ' + rx,
+                  'ATFCSH ' + tx, 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1'):
+            self.at(c)
+        self.cur_tx = (tx, rx)
+
+    def request(self, payload_hex, timeout=4.0):
+        """Envoie une requete diagnostic et renvoie la reponse en hexa (sans espaces)."""
+        cmd = payload_hex.replace(' ', '').upper()
+        n = len(cmd) // 2
+        frames = []
+        if n < 8:
+            frames.append('%02X' % n + cmd)
+        else:
+            frames.append('1' + ('%03X' % n) + cmd[:12])
+            rest = cmd[12:]
+            sn = 1
+            while rest:
+                frames.append('2' + ('%X' % (sn % 16)) + rest[:14])
+                rest = rest[14:]
+                sn += 1
+        lines = []
+        for i, f in enumerate(frames):
+            r = self._raw(f, timeout=timeout)
+            for l in r.split('\n'):
+                l = l.replace(' ', '')
+                if not l or l == f:
+                    continue
+                if l.startswith('3') and i < len(frames) - 1:
+                    continue  # controle de flux du calculateur, on enchaine
+                lines.append(l)
+            if len(frames) > 1 and i == 0 and not any(l.startswith('30') for l in r.replace(' ', '').split('\n')):
+                raise ElmError("Le calculateur n'a pas accepte la trame longue (%s)" % r)
+        return self._decode(lines, cmd)
+
+    def _decode(self, lines, cmd):
+        data = [l for l in lines if all(c in '0123456789ABCDEF' for c in l)]
+        if not data:
+            err = ' '.join(lines) or 'pas de reponse'
+            raise ElmError("Pas de reponse du calculateur (%s)" % err)
+        # on ignore les "reponse en attente" (7F xx 78)
+        data = [d for d in data if not (d[2:4] == '7F' and d[6:8] == '78')] or data
+        first = data[0]
+        if first[0] == '0':
+            n = int(first[1], 16)
+            resp = first[2:2 + n * 2]
+        elif first[0] == '1':
+            n = int(first[1:4], 16)
+            resp = first[4:]
+            for d in data[1:]:
+                if d[0] == '2':
+                    resp += d[2:]
+            resp = resp[:n * 2]
+            if len(resp) < n * 2:
+                raise ElmError("Reponse incomplete (%d/%d octets)" % (len(resp) // 2, n))
+        else:
+            raise ElmError("Trame inattendue : %s" % first)
+        if resp.startswith('7F'):
+            code = resp[4:6]
+            raise ElmError("Refus du calculateur : %s (code %s)" % (NRC.get(code, 'inconnu'), code))
+        return resp
+
+
+class FakeElm:
+    """Simulation pour tester le logiciel sans voiture (memoire de config fictive)."""
+
+    def __init__(self, log=print):
+        self.log = log
+        self.mem = {}
+        self.version = 'SIMULATION'
+        self.dtcs = ['9A0113', '5C1612']
+        log("Mode SIMULATION : aucune trame n'est envoyee a la voiture.")
+
+    def close(self):
+        pass
+
+    def set_ecu(self, tx, rx, baudrate=500000):
+        self.log("[SIM] calculateur %s/%s" % (tx, rx))
+
+    def request(self, payload_hex, timeout=4.0):
+        c = payload_hex.replace(' ', '').upper()
+        time.sleep(0.05)
+        if c.startswith('10'):
+            return '50' + c[2:4] + '003201F4'
+        if c.startswith('3E'):
+            return '7E00'
+        if c.startswith('22'):
+            did = c[2:6]
+            if did not in self.mem:
+                rnd = random.Random(did)
+                self.mem[did] = ''.join('%02X' % rnd.randint(0, 255) for _ in range(8))
+            return '62' + did + self.mem[did]
+        if c.startswith('2E'):
+            self.mem[c[2:6]] = c[6:]
+            return '6E' + c[2:6]
+        if c.startswith('21'):
+            lid = c[2:4]
+            self.mem.setdefault('K' + lid, '0011223344556677')
+            return '61' + lid + self.mem['K' + lid]
+        if c.startswith('3B'):
+            self.mem['K' + c[2:4]] = c[4:]
+            return '7B' + c[2:4]
+        if c.startswith('19'):
+            return '5902FF' + ''.join(d + '09' for d in self.dtcs)
+        if c.startswith('14'):
+            self.dtcs = []
+            return '54'
+        raise ElmError("Refus du calculateur : Service non supporte (code 11)")

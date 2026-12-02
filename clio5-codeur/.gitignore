@@ -1,0 +1,5 @@
+sauvegardes/
+journal.txt
+reglages.json
+__pycache__/
+*.zip

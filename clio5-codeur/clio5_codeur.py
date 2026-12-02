@@ -1,0 +1,484 @@
+# -*- coding: utf-8 -*-
+"""
+CLIO 5 CODEUR - codage simplifie des calculateurs Renault a partir de la base DDT2000 / PyRen.
+
+Licence GPL-3 (reprend la logique de decodage du projet libre DDT4All).
+A UTILISER A VOS RISQUES : toujours garder la sauvegarde avant d'ecrire.
+"""
+import json
+import os
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+import diag as dg
+from ddt import Ecu, index_database
+from elm import Elm, FakeElm, ElmError, list_ports
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SETTINGS = os.path.join(HERE, 'reglages.json')
+RECIPES = os.path.join(HERE, 'recettes.json')
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title('Clio 5 Codeur')
+        self.geometry('1000x700')
+        self.minsize(820, 560)
+        self.q = queue.Queue()
+        self.busy = False
+        self.link = None
+        self.diag = None
+        self.ecu = None
+        self.db_files = []
+        self.params = []
+        self.values = {}
+        self.settings = self._load_settings()
+
+        style = ttk.Style(self)
+        style.configure('Big.TButton', font=('Segoe UI', 13, 'bold'), padding=12)
+        style.configure('Head.TLabel', font=('Segoe UI', 11, 'bold'))
+
+        top = ttk.Frame(self, padding=6)
+        top.pack(fill='x')
+        self.status = ttk.Label(top, text='Non connecte', style='Head.TLabel', foreground='#b00')
+        self.status.pack(side='left')
+        self.ecu_lbl = ttk.Label(top, text='  |  Aucun calculateur charge')
+        self.ecu_lbl.pack(side='left')
+
+        nb = ttk.Notebook(self)
+        nb.pack(fill='both', expand=True, padx=6, pady=(0, 4))
+        self.nb = nb
+        self._tab_connexion(nb)
+        self._tab_calculateur(nb)
+        self._tab_config(nb)
+        self._tab_boutons(nb)
+
+        logf = ttk.LabelFrame(self, text='Journal', padding=4)
+        logf.pack(fill='both', padx=6, pady=(0, 6))
+        self.logbox = tk.Text(logf, height=8, font=('Consolas', 9))
+        sb = ttk.Scrollbar(logf, command=self.logbox.yview)
+        self.logbox.configure(yscrollcommand=sb.set)
+        self.logbox.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+
+        self.after(100, self._poll)
+        if self.settings.get('base'):
+            self._index(self.settings['base'])
+
+    # ================= utilitaires =================
+    def _load_settings(self):
+        try:
+            with open(SETTINGS, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    def _save_settings(self):
+        with open(SETTINGS, 'w', encoding='utf-8') as f:
+            json.dump(self.settings, f, indent=1)
+
+    def log(self, msg):
+        self.q.put(('log', msg))
+
+    def _poll(self):
+        try:
+            while True:
+                kind, arg = self.q.get_nowait()
+                if kind == 'log':
+                    self.logbox.insert('end', str(arg) + '\n')
+                    self.logbox.see('end')
+                    try:
+                        with open(os.path.join(HERE, 'journal.txt'), 'a', encoding='utf-8') as f:
+                            f.write(str(arg) + '\n')
+                    except Exception:
+                        pass
+                elif kind == 'call':
+                    arg()
+        except queue.Empty:
+            pass
+        self.after(100, self._poll)
+
+    def ui(self, fn):
+        self.q.put(('call', fn))
+
+    def run(self, fn, done=None):
+        """Lance une operation sans bloquer la fenetre."""
+        if self.busy:
+            messagebox.showinfo('Patience', 'Une operation est deja en cours.')
+            return
+        self.busy = True
+        self.config(cursor='watch')
+
+        def worker():
+            res, err = None, None
+            try:
+                res = fn()
+            except Exception as e:  # noqa
+                err = e
+                self.log('ERREUR : %s' % e)
+
+            def fin():
+                self.busy = False
+                self.config(cursor='')
+                if err is not None:
+                    messagebox.showerror('Erreur', str(err))
+                elif done:
+                    done(res)
+            self.ui(fin)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def need_link(self):
+        if self.diag is None:
+            messagebox.showwarning('Pas connecte', "Connecte d'abord l'interface (onglet Connexion).")
+            return False
+        return True
+
+    def need_ecu(self):
+        if not self.need_link():
+            return False
+        if self.ecu is None:
+            messagebox.showwarning('Pas de calculateur', "Charge d'abord un calculateur (onglet Calculateur).")
+            return False
+        return True
+
+    # ================= onglet connexion =================
+    def _tab_connexion(self, nb):
+        f = ttk.Frame(nb, padding=12)
+        nb.add(f, text='1. Connexion')
+        ttk.Label(f, text='Interface OBD', style='Head.TLabel').grid(row=0, column=0, sticky='w')
+        ttk.Label(f, text='Port COM :').grid(row=1, column=0, sticky='w', pady=4)
+        self.port_cb = ttk.Combobox(f, width=45, values=list_ports())
+        self.port_cb.grid(row=1, column=1, sticky='w')
+        if self.settings.get('port'):
+            self.port_cb.set(self.settings['port'])
+        ttk.Button(f, text='Actualiser', command=lambda: self.port_cb.configure(values=list_ports())) \
+            .grid(row=1, column=2, padx=4)
+        ttk.Label(f, text='Vitesse :').grid(row=2, column=0, sticky='w')
+        self.baud_cb = ttk.Combobox(f, width=12, values=['38400', '115200', '230400', '500000'])
+        self.baud_cb.set(self.settings.get('baud', '38400'))
+        self.baud_cb.grid(row=2, column=1, sticky='w')
+        self.sim = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text='Mode simulation (test sans voiture)', variable=self.sim) \
+            .grid(row=3, column=1, sticky='w', pady=4)
+        ttk.Button(f, text='Connecter', style='Big.TButton', command=self.connect) \
+            .grid(row=4, column=1, sticky='w', pady=8)
+
+        ttk.Separator(f).grid(row=5, column=0, columnspan=3, sticky='ew', pady=12)
+        ttk.Label(f, text='Base calculateurs (dossier ecus / ddtecus de PyRen ou DDT2000)',
+                  style='Head.TLabel').grid(row=6, column=0, columnspan=3, sticky='w')
+        self.base_lbl = ttk.Label(f, text=self.settings.get('base', 'aucun dossier choisi'))
+        self.base_lbl.grid(row=7, column=0, columnspan=2, sticky='w', pady=4)
+        ttk.Button(f, text='Choisir le dossier...', command=self.choose_base).grid(row=7, column=2)
+
+        ttk.Label(f, foreground='#555', justify='left', text=(
+            "Conseils :\n"
+            " - Contact mis, moteur coupe, batterie en charge (chargeur/maintien de charge) pendant le codage.\n"
+            " - Une interface OBDLink ou ELM327 de bonne qualite (pas de clone 'v2.1' bas de gamme).\n"
+            " - Chaque ecriture est precedee d'une sauvegarde automatique (dossier 'sauvegardes').")) \
+            .grid(row=8, column=0, columnspan=3, sticky='w', pady=16)
+
+    def connect(self):
+        port, baud, sim = self.port_cb.get(), self.baud_cb.get(), self.sim.get()
+        if not sim and not port:
+            messagebox.showwarning('Port', 'Choisis le port COM de ton interface.')
+            return
+        self.settings.update(port=port, baud=baud)
+        self._save_settings()
+        if self.link:
+            self.link.close()
+
+        def job():
+            return FakeElm(self.log) if sim else Elm(port, int(baud), self.log)
+
+        def done(link):
+            self.link = link
+            self.diag = dg.Diag(link, self.log)
+            self.status.configure(text='Connecte (%s)' % ('SIMULATION' if sim else port.split(' - ')[0]),
+                                  foreground='#070')
+        self.run(job, done)
+
+    def choose_base(self):
+        d = filedialog.askdirectory(title='Dossier de la base calculateurs')
+        if d:
+            self.settings['base'] = d
+            self._save_settings()
+            self._index(d)
+
+    def _index(self, d):
+        self.base_lbl.configure(text=d)
+
+        def done(files):
+            self.db_files = files
+            self.log('Base : %d fichiers calculateurs trouves dans %s' % (len(files), d))
+            self.filter_files()
+        self.run(lambda: index_database(d), done)
+
+    # ================= onglet calculateur =================
+    def _tab_calculateur(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='2. Calculateur')
+        left = ttk.Frame(f)
+        left.pack(side='left', fill='both', expand=True)
+        row = ttk.Frame(left)
+        row.pack(fill='x')
+        ttk.Label(row, text='Rechercher :').pack(side='left')
+        self.search = tk.StringVar()
+        self.search.trace_add('write', lambda *a: self.filter_files())
+        ttk.Entry(row, textvariable=self.search, width=40).pack(side='left', padx=4)
+        ttk.Label(left, foreground='#555',
+                  text="Tape une partie du nom du fichier (ex : TDB, UCH, BCM, MULTIMEDIA, IVI...). "
+                       "Prends le meme fichier que celui utilise par PyRen pour ta voiture.") \
+            .pack(fill='x', pady=4)
+        lf = ttk.Frame(left)
+        lf.pack(fill='both', expand=True)
+        self.files_lb = tk.Listbox(lf, font=('Consolas', 9))
+        sb = ttk.Scrollbar(lf, command=self.files_lb.yview)
+        self.files_lb.configure(yscrollcommand=sb.set)
+        self.files_lb.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        self.files_lb.bind('<Double-Button-1>', lambda e: self.load_ecu())
+
+        right = ttk.Frame(f, padding=(12, 0))
+        right.pack(side='right', fill='y')
+        for txt, cmd in (('Charger ce calculateur', self.load_ecu),
+                         ('Lire les defauts', self.read_dtcs),
+                         ('Effacer les defauts', self.clear_dtcs),
+                         ('Sauvegarder toute la config', self.backup),
+                         ('Restaurer une sauvegarde...', self.restore)):
+            ttk.Button(right, text=txt, command=cmd, width=30).pack(pady=4)
+        self.dtc_tree = ttk.Treeview(right, columns=('code', 'etat'), show='headings', height=12)
+        self.dtc_tree.heading('code', text='Defaut')
+        self.dtc_tree.heading('etat', text='Etat')
+        self.dtc_tree.column('code', width=130)
+        self.dtc_tree.column('etat', width=100)
+        self.dtc_tree.pack(pady=8, fill='y', expand=True)
+
+    def filter_files(self):
+        s = self.search.get().lower() if hasattr(self, 'search') else ''
+        self.files_lb.delete(0, 'end')
+        self._shown = [p for p in self.db_files if s in os.path.basename(p).lower()][:3000]
+        for p in self._shown:
+            self.files_lb.insert('end', os.path.basename(p))
+
+    def load_ecu(self):
+        sel = self.files_lb.curselection()
+        if not sel:
+            messagebox.showinfo('Choix', 'Selectionne un fichier dans la liste.')
+            return
+        path = self._shown[sel[0]]
+
+        def done(ecu):
+            self.ecu = ecu
+            self.params = ecu.config_params()
+            self.values = {}
+            self.ecu_lbl.configure(text='  |  %s  (%s  TX %s / RX %s)  -  %d parametres modifiables'
+                                   % (ecu.name, ecu.filename, ecu.tx, ecu.rx, len(self.params)))
+            self.log('Calculateur charge : %s - %d parametres modifiables' % (ecu.name, len(self.params)))
+            self.fill_params()
+        self.run(lambda: Ecu(path), done)
+
+    def find_file(self, name):
+        for p in self.db_files:
+            if os.path.basename(p).lower() == name.lower():
+                return p
+        return None
+
+    def read_dtcs(self):
+        if not self.need_ecu():
+            return
+
+        def done(dtcs):
+            self.dtc_tree.delete(*self.dtc_tree.get_children())
+            for txt, raw, etat, st in dtcs:
+                self.dtc_tree.insert('', 'end', values=(txt, etat))
+            self.log('%d defaut(s) sur %s' % (len(dtcs), self.ecu.name))
+            for txt, raw, etat, st in dtcs:
+                self.log('   %s  (brut %s, statut %s) %s' % (txt, raw, st, etat))
+        self.run(lambda: self.diag.read_dtcs(self.ecu), done)
+
+    def clear_dtcs(self):
+        if self.need_ecu() and messagebox.askyesno('Effacer', 'Effacer les defauts de %s ?' % self.ecu.name):
+            self.run(lambda: self.diag.clear_dtcs(self.ecu), lambda r: self.read_dtcs())
+
+    def backup(self):
+        if self.need_ecu():
+            self.run(lambda: self.diag.backup(self.ecu),
+                     lambda p: messagebox.showinfo('Sauvegarde', 'Sauvegarde enregistree :\n%s' % p))
+
+    def restore(self):
+        if not self.need_ecu():
+            return
+        p = filedialog.askopenfilename(initialdir=dg.BACKUP_DIR, filetypes=[('Sauvegarde', '*.json')])
+        if p and messagebox.askyesno('Restaurer', 'Reecrire toute la configuration de %s depuis :\n%s ?'
+                                     % (self.ecu.name, os.path.basename(p))):
+            self.run(lambda: self.diag.restore(self.ecu, p),
+                     lambda n: messagebox.showinfo('Restauration', '%d bloc(s) restaure(s).' % n))
+
+    # ================= onglet configuration =================
+    def _tab_config(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='3. Configuration')
+        row = ttk.Frame(f)
+        row.pack(fill='x')
+        ttk.Label(row, text='Filtre :').pack(side='left')
+        self.pfilter = tk.StringVar()
+        self.pfilter.trace_add('write', lambda *a: self.fill_params())
+        ttk.Entry(row, textvariable=self.pfilter, width=35).pack(side='left', padx=4)
+        ttk.Button(row, text='Lire les valeurs actuelles', command=self.read_values).pack(side='left', padx=8)
+
+        tf = ttk.Frame(f)
+        tf.pack(fill='both', expand=True, pady=6)
+        self.ptree = ttk.Treeview(tf, columns=('param', 'valeur', 'bloc'), show='headings')
+        for c, t, w in (('param', 'Parametre', 420), ('valeur', 'Valeur actuelle', 260), ('bloc', 'Bloc', 160)):
+            self.ptree.heading(c, text=t)
+            self.ptree.column(c, width=w)
+        sb = ttk.Scrollbar(tf, command=self.ptree.yview)
+        self.ptree.configure(yscrollcommand=sb.set)
+        self.ptree.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        self.ptree.bind('<<TreeviewSelect>>', lambda e: self.on_param())
+
+        ed = ttk.Frame(f)
+        ed.pack(fill='x')
+        self.sel_lbl = ttk.Label(ed, text='Selectionne un parametre', style='Head.TLabel')
+        self.sel_lbl.grid(row=0, column=0, columnspan=4, sticky='w')
+        ttk.Label(ed, text='Nouvelle valeur :').grid(row=1, column=0, sticky='w', pady=4)
+        self.val_cb = ttk.Combobox(ed, width=45)
+        self.val_cb.grid(row=1, column=1, sticky='w')
+        ttk.Button(ed, text='ECRIRE', command=self.write_value).grid(row=1, column=2, padx=6)
+        ttk.Button(ed, text='Ajouter a un bouton rapide...', command=self.add_to_button).grid(row=1, column=3)
+
+    def fill_params(self):
+        if not hasattr(self, 'ptree'):
+            return
+        self.ptree.delete(*self.ptree.get_children())
+        s = self.pfilter.get().lower()
+        for pname, w, rd in self.params:
+            if s in pname.lower():
+                self.ptree.insert('', 'end', iid=pname, values=(pname, self.values.get(pname, ''), w.sentbytes))
+
+    def read_values(self):
+        if not self.need_ecu():
+            return
+        s = self.pfilter.get().lower()
+        sel = [p for p in self.params if s in p[0].lower()]
+
+        def done(vals):
+            self.values.update(vals)
+            self.fill_params()
+            self.log('%d valeurs lues' % len(vals))
+        self.run(lambda: self.diag.read_params(self.ecu, sel), done)
+
+    def on_param(self):
+        sel = self.ptree.selection()
+        if not sel or self.ecu is None:
+            return
+        d = self.ecu.data[sel[0]]
+        self.sel_lbl.configure(text='%s   (actuel : %s)' % (sel[0], self.values.get(sel[0], 'non lu')))
+        if d.lists:
+            self.val_cb.configure(values=[d.lists[k] for k in sorted(d.lists)], state='readonly')
+        else:
+            self.val_cb.configure(values=[], state='normal')
+        self.val_cb.set('')
+
+    def write_value(self):
+        sel = self.ptree.selection()
+        if not sel or not self.need_ecu():
+            return
+        pname, val = sel[0], self.val_cb.get()
+        if val == '':
+            messagebox.showinfo('Valeur', 'Choisis une valeur.')
+            return
+        if not messagebox.askyesno('Confirmer', 'Ecrire dans %s :\n\n%s = %s\n\n(sauvegarde automatique avant)'
+                                   % (self.ecu.name, pname, val)):
+            return
+
+        def done(r):
+            old, new = r
+            self.values[pname] = new
+            self.fill_params()
+            messagebox.showinfo('OK', '%s\navant : %s\napres : %s' % (pname, old, new))
+        self.run(lambda: self.diag.write_param(self.ecu, pname, val), done)
+
+    def add_to_button(self):
+        sel = self.ptree.selection()
+        if not sel or self.ecu is None or self.val_cb.get() == '':
+            messagebox.showinfo('Bouton', 'Selectionne un parametre ET une valeur.')
+            return
+        recipes = dg.load_recipes(RECIPES)
+        names = [r['nom'] for r in recipes]
+        win = tk.Toplevel(self)
+        win.title('Ajouter au bouton')
+        ttk.Label(win, text='Nom du bouton (existant ou nouveau) :').pack(padx=10, pady=6)
+        cb = ttk.Combobox(win, values=names, width=40)
+        cb.pack(padx=10)
+
+        def ok():
+            nom = cb.get().strip()
+            if not nom:
+                return
+            r = next((x for x in recipes if x['nom'] == nom), None)
+            if r is None:
+                r = {'nom': nom, 'description': '', 'etapes': []}
+                recipes.append(r)
+            r['etapes'] = [s for s in r['etapes'] if s.get('parametre')]  # retire les exemples vides
+            r['etapes'].append({'fichier': self.ecu.filename, 'parametre': sel[0], 'valeur': self.val_cb.get()})
+            dg.save_recipes(RECIPES, recipes)
+            self.log('Etape ajoutee au bouton "%s"' % nom)
+            win.destroy()
+            self.fill_buttons()
+        ttk.Button(win, text='Ajouter', command=ok).pack(pady=10)
+
+    # ================= onglet boutons rapides =================
+    def _tab_boutons(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='4. Boutons rapides')
+        top = ttk.Frame(f)
+        top.pack(fill='x')
+        self.clear_after = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text='Effacer les defauts apres codage', variable=self.clear_after).pack(side='left')
+        ttk.Button(top, text='Recharger', command=self.fill_buttons).pack(side='right')
+        self.btn_frame = ttk.Frame(f)
+        self.btn_frame.pack(fill='both', expand=True, pady=8)
+        self.fill_buttons()
+
+    def fill_buttons(self):
+        for w in self.btn_frame.winfo_children():
+            w.destroy()
+        recipes = dg.load_recipes(RECIPES)
+        if not recipes:
+            ttk.Label(self.btn_frame, text='Aucun bouton. Cree-les depuis l\'onglet Configuration.').pack()
+        for r in recipes:
+            ready = dg.recipe_ready(r)
+            box = ttk.Frame(self.btn_frame)
+            box.pack(fill='x', pady=5)
+            b = ttk.Button(box, text=r['nom'], style='Big.TButton', width=32,
+                           command=lambda r=r: self.run_recipe(r))
+            b.pack(side='left')
+            if not ready:
+                b.state(['disabled'])
+            info = r.get('description', '')
+            if ready:
+                info += '\n' + '\n'.join('  - %s : %s = %s' % (s['fichier'], s['parametre'], s['valeur'])
+                                         for s in r['etapes'])
+            else:
+                info += '\n  (a completer : ajoute les etapes depuis l\'onglet Configuration)'
+            ttk.Label(box, text=info, justify='left').pack(side='left', padx=10)
+
+    def run_recipe(self, r):
+        if not self.need_link():
+            return
+        detail = '\n'.join('- %s = %s' % (s['parametre'], s['valeur']) for s in r['etapes'])
+        if not messagebox.askyesno('Lancer', '%s\n\n%s\n\nUne sauvegarde complete sera faite avant. Continuer ?'
+                                   % (r['nom'], detail)):
+            return
+        self.run(lambda: dg.run_recipe(self.diag, r, self.find_file, self.clear_after.get()),
+                 lambda x: messagebox.showinfo('Termine', '"%s" termine.\nCoupe le contact 30 s puis remets-le.'
+                                               % r['nom']))
+
+
+if __name__ == '__main__':
+    App().mainloop()

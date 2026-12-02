@@ -1,0 +1,14 @@
+{
+  "boutons": [
+    {
+      "nom": "Cockpit 10 pouces",
+      "description": "Declare le combine numerique 10\" (tableau de bord + UCH/BCM).",
+      "etapes": []
+    },
+    {
+      "nom": "Ecran multimedia 10 pouces",
+      "description": "Declare l'ecran Easy Link 10\" (multimedia + UCH/BCM + tableau de bord).",
+      "etapes": []
+    }
+  ]
+}

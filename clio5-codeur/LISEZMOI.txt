@@ -1,0 +1,40 @@
+CLIO 5 CODEUR - mode d'emploi
+=============================
+
+INSTALLATION (une seule fois, PC Windows)
+1. Installer Python 3 depuis python.org (cocher "Add Python to PATH").
+2. Brancher l'interface ELM327 / OBDLink, noter son port COM (Gestionnaire de peripheriques).
+3. Double-cliquer sur LANCER.bat.
+
+AVANT DE CODER
+- Contact mis, moteur coupe, chargeur / maintien de charge sur la batterie.
+- Commence TOUJOURS par le mode simulation pour te familiariser.
+
+UTILISATION
+1. Onglet "Connexion" : choisir le port COM, cliquer Connecter.
+   Choisir le dossier de la base calculateurs (le dossier des fichiers .xml de ta base
+   PyRen / DDT2000, souvent "ecus" ou "ddtecus"). Si ta base est un ecu.zip, dezippe-le d'abord.
+2. Onglet "Calculateur" : chercher le fichier du calculateur (le MEME que PyRen utilise
+   pour ta voiture), double-clic pour le charger.
+   -> Lire les defauts / Effacer les defauts / Sauvegarder toute la config.
+   FAIS UNE SAUVEGARDE COMPLETE DE CHAQUE CALCULATEUR AVANT TOUTE MODIF.
+3. Onglet "Configuration" : "Lire les valeurs actuelles", choisir un parametre,
+   choisir la nouvelle valeur, ECRIRE. Le bloc est sauvegarde avant et relu apres.
+4. Onglet "Boutons rapides" : une fois que tu as trouve les bons reglages, utilise
+   "Ajouter a un bouton rapide..." dans l'onglet Configuration. Ensuite un seul clic
+   refait tout le codage (sauvegarde + ecritures + effacement des defauts).
+   Les boutons sont enregistres dans recettes.json (tu peux le copier pour une autre voiture).
+
+SECURITE
+- Le logiciel n'ecrit que dans les blocs qu'il peut relire : il repart toujours de la
+  valeur actuelle et ne change QUE le parametre choisi.
+- Sauvegardes et journal des ecritures : dossier "sauvegardes".
+- En cas de souci : onglet Calculateur > "Restaurer une sauvegarde...".
+
+LIMITES
+- Calculateurs CAN uniquement (c'est le cas sur Clio 5).
+- Si un calculateur repond "Acces securise refuse (code 33)", il demande un deverrouillage
+  que ce logiciel ne fait pas : ne force pas.
+- Les codes defauts sont affiches au format brut (ex B1A01-13) : regarde leur libelle dans PyRen.
+
+Logiciel fourni sans garantie, licence GPL-3 (logique de decodage reprise de DDT4All).
