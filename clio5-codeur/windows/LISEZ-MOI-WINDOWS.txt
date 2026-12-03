@@ -1,0 +1,15 @@
+CLIO5 CODEUR - VERSION WINDOWS (sans installation)
+==================================================
+
+1. Dezippe TOUT le dossier "Clio5-Codeur-Windows" quelque part ou tu peux ecrire,
+   par exemple sur le Bureau ou dans C:\Clio5  (PAS dans "Program Files").
+2. Double-clique "Clio5 Codeur.exe".
+   - Pas besoin d'installer Python, ni de fichier .bat.
+   - Si Windows affiche "Windows a protege votre ordinateur" : clique "Informations
+     complementaires" puis "Executer quand meme" (l'appli n'est pas signee).
+3. Clic droit sur "Clio5 Codeur.exe" > Envoyer vers > Bureau (creer un raccourci).
+
+Tes reglages, profils de vehicules, sauvegardes et journal sont dans le sous-dossier "app".
+Pour mettre a jour : remplace le dossier, mais GARDE ton ancien "app\profils" et "app\sauvegardes".
+
+Si l'appli ne s'ouvre pas : regarde le fichier app\erreur.txt et envoie-le.

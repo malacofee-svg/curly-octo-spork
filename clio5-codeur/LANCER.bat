@@ -6,6 +6,6 @@ if errorlevel 1 (
   pause
   exit /b
 )
-py -m pip install --quiet -r requirements.txt
+py -c "import serial" 2>nul || py -m pip install --quiet -r requirements.txt
 py clio5_codeur.py
 if errorlevel 1 pause
