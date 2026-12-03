@@ -6,6 +6,11 @@
       "etapes": []
     },
     {
+      "nom": "Desactiver radars AVANT + angle mort",
+      "description": "Supprime l'aide au stationnement avant ET l'alerte d'angle mort (elles utilisent les memes capteurs a ultrasons).",
+      "etapes": []
+    },
+    {
       "nom": "Desactiver radars ARRIERE",
       "description": "Supprime l'aide au stationnement arriere.",
       "etapes": []

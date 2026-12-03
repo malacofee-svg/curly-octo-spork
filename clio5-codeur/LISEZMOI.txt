@@ -48,6 +48,11 @@ DESACTIVER LES RADARS DE STATIONNEMENT (ex : Sandero 3 2022)
    et choisir "Desactiver radars AVANT", "ARRIERE" ou "AVANT + ARRIERE".
 5. Ensuite un seul clic sur le bouton suffit (sauvegarde + ecriture + effacement defauts).
    Couper le contact 30 s, remettre, verifier qu'il n'y a plus de bip ni d'alerte.
+   RADARS AVANT + ANGLE MORT : sur Sandero 3 l'alerte d'angle mort utilise les capteurs a
+   ultrasons. Si tu enleves les radars avant, desactive aussi l'angle mort (bouton "Angle mort"
+   dans l'onglet Configuration), sinon defauts / voyant. Ajoute les 2 (ou 3) parametres au
+   meme bouton "Desactiver radars AVANT + angle mort". Regarde aussi le calculateur d'aide
+   au parking et le multimedia (menu ADAS) si l'option reste affichee.
 
 SECURITE
 - Le logiciel n'ecrit que dans les blocs qu'il peut relire : il repart toujours de la

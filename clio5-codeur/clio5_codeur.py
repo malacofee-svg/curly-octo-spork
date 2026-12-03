@@ -24,6 +24,8 @@ PROFILES_DIR = os.path.join(HERE, 'profils')
 # Mots-cles pour retrouver vite les parametres d'aide au stationnement dans la base
 PARKING_KEYWORDS = 'park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
 
+BLINDSPOT_KEYWORDS = ('angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|'
+                     'surveillance angle|alerte angle|lateral|side')
 CARPLAY_KEYWORDS = ('carplay|car play|android|projection|smartphone|replication|mirror|'
                     'wifi|wi-fi|wireless|sans fil|apple')
 
@@ -483,6 +485,8 @@ class App(tk.Tk):
         ttk.Entry(row, textvariable=self.pfilter, width=35).pack(side='left', padx=4)
         ttk.Button(row, text='Lire les valeurs actuelles', command=self.read_values).pack(side='left', padx=8)
         ttk.Button(row, text='Aide au stationnement', command=lambda: self.pfilter.set(PARKING_KEYWORDS)) \
+            .pack(side='left', padx=2)
+        ttk.Button(row, text='Angle mort', command=lambda: self.pfilter.set(BLINDSPOT_KEYWORDS)) \
             .pack(side='left', padx=2)
         ttk.Button(row, text='CarPlay / Android Auto', command=lambda: self.pfilter.set(CARPLAY_KEYWORDS)) \
             .pack(side='left', padx=2)
