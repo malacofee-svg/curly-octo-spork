@@ -14,6 +14,8 @@ from elm import ElmError
 RE_TARGET = re.compile(r'<Target[^>]*\bName="([^"]*)"')
 RE_SEND = re.compile(r'<SendId>\s*<CANId[^>]*Value="(\d+)"')
 RE_RECV = re.compile(r'<ReceiveId>\s*<CANId[^>]*Value="(\d+)"')
+RE_PROJECTS = re.compile(r'<(?:\w+:)?Projects\b[^>]*>(.*?)</(?:\w+:)?Projects>', re.S)
+RE_TAG = re.compile(r'<(?:\w+:)?([A-Za-z0-9_]+)')
 RE_AUTOID = re.compile(r'<AutoIdent\b([^>]*)/?>')
 RE_ATTR = re.compile(r'(\w+)="([^"]*)"')
 
@@ -32,7 +34,8 @@ def _ident_file(path):
                     'soft': a.get('soft', ''), 'version': a.get('version', '')}
                    for a in js.get('autoidents', [])]
             return {'name': js.get('ecuname', ''), 'tx': str(obd.get('send_id', '')).upper(),
-                    'rx': str(obd.get('recv_id', '')).upper(), 'ids': ids}
+                    'rx': str(obd.get('recv_id', '')).upper(), 'ids': ids,
+                    'projects': [str(x).upper() for x in js.get('projects', [])]}
         return _ident_xml(read_bytes(path, 300000).decode('latin-1', 'ignore'))
     except Exception:
         return None
@@ -49,8 +52,10 @@ def _ident_xml(head):
             a = dict(RE_ATTR.findall(m.group(1)))
             ids.append({'diag': a.get('DiagVersion', ''), 'supplier': a.get('Supplier', ''),
                         'soft': a.get('Soft', ''), 'version': a.get('Version', '')})
+        pm = RE_PROJECTS.search(head)
+        projects = [x.upper() for x in RE_TAG.findall(pm.group(1))] if pm else []
         return {'name': t.group(1) if t else '', 'tx': '%X' % int(s.group(1)),
-                'rx': '%X' % int(r.group(1)), 'ids': ids}
+                'rx': '%X' % int(r.group(1)), 'ids': ids, 'projects': projects}
     except Exception:
         return None
 
@@ -68,7 +73,7 @@ def build_index(files, cache_path, log=print):
     for p in files:
         key = short_name(p)
         c = cache.get(key)
-        if c and c.get('size') == file_size(p):
+        if c and 'projects' in c and c.get('size') == file_size(p):
             out[p] = c
         else:
             todo.append(p)
@@ -87,6 +92,19 @@ def build_index(files, cache_path, log=print):
         except Exception:
             pass
     return out
+
+
+def filter_index(index, projet, log=print):
+    """Ne garde que les fichiers du projet vehicule (ex : XJA = Clio 5, XJI = Sandero 3)."""
+    projet = (projet or '').strip().upper()
+    if not projet:
+        return index
+    sel = {p: i for p, i in index.items() if projet in i.get('projects', [])}
+    if not sel:
+        log("Aucun fichier de la base n'indique le projet %s : filtre ignore, toute la base est utilisee."
+            % projet)
+        return index
+    return sel
 
 
 def addresses(index):
@@ -187,8 +205,13 @@ def match_files(index, tx, ident):
     return 'adresse', addr
 
 
-def scan(link, index, log=print, stop=lambda: False):
+def scan(link, index, log=print, stop=lambda: False, projet=''):
     """Scanne toutes les adresses. Retourne une liste de dicts (un par calculateur qui repond)."""
+    if projet:
+        before = len(index)
+        index = filter_index(index, projet, log)
+        if len(index) != before:
+            log("Projet %s : %d fichiers sur %d gardes" % (projet.upper(), len(index), before))
     found = []
     addrs = addresses(index)
     log("Scan de %d adresses..." % len(addrs))

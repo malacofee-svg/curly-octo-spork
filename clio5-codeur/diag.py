@@ -156,16 +156,30 @@ class Diag:
 
 
 # ---------- boutons rapides ----------
-def load_recipes(path):
+def load_profile(path):
+    """Profil vehicule : {'projet': 'XJA', 'boutons': [...]}"""
     if not os.path.exists(path):
-        return []
+        return {'projet': '', 'boutons': []}
     with open(path, 'r', encoding='utf-8') as f:
-        return json.load(f).get('boutons', [])
+        js = json.load(f)
+    js.setdefault('projet', '')
+    js.setdefault('boutons', [])
+    return js
+
+
+def save_profile(path, prof):
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(prof, f, indent=2, ensure_ascii=False)
+
+
+def load_recipes(path):
+    return load_profile(path)['boutons']
 
 
 def save_recipes(path, recipes):
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'boutons': recipes}, f, indent=2, ensure_ascii=False)
+    prof = load_profile(path)
+    prof['boutons'] = recipes
+    save_profile(path, prof)
 
 
 def recipe_ready(recipe):

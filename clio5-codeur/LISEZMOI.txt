@@ -23,6 +23,11 @@ UTILISATION
    bon fichier. Vert = version exacte, orange = proche, rouge = meme adresse seulement.
    "Lire les defauts de tous" fait le tour complet des defauts. Double-clic = charger.
    (La 1re fois, l'indexation de la base peut prendre 1 a 2 minutes, ensuite c'est garde.)
+1c. CODE PROJET : chaque vehicule a son code projet Renault (XJA = Clio 5, XJI = Sandero 3).
+   Il se regle dans l'onglet Boutons rapides ("Code projet", puis OK). Le vehicule choisi
+   s'affiche en haut a droite. Le scan et la liste des calculateurs ne gardent alors que les
+   fichiers de ce projet (case a cocher dans l'onglet Scan pour desactiver le filtre).
+   Si aucun fichier de la base n'indique ce code, le filtre est ignore (message dans le journal).
 2. Onglet "Calculateur" : chercher le fichier du calculateur (le MEME que PyRen utilise
    pour ta voiture), double-clic pour le charger.
    -> Lire les defauts / Effacer les defauts / Sauvegarder toute la config.

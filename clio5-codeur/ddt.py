@@ -425,6 +425,7 @@ class Ecu:
         self.endian = 'Big'
         self.data = {}
         self.requests = {}
+        self.projects = []
         try:
             if ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json') \
                     and isinstance(read_json_obj(path), str):
@@ -448,6 +449,9 @@ class Ecu:
         target = _first(root, 'Target')
         if target is not None:
             self.name = target.get('Name', '')
+            pr = _first(target, 'Projects')
+            if pr is not None:
+                self.projects = [_local(c.tag).upper() for c in pr]
             can = _first(target, 'CAN')
             if can is not None:
                 self.protocol = 'CAN'
@@ -482,6 +486,7 @@ class Ecu:
         self.baudrate = int(obd.get('baudrate') or 500000)
         self.endian = js.get('endian', 'Big') or 'Big'
         self.name = js.get('ecuname', '')
+        self.projects = [str(x).upper() for x in js.get('projects', [])]
         for rq in js.get('requests', []):
             r = Request.from_dict(rq)
             self.requests[r.name] = r

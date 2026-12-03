@@ -77,6 +77,9 @@ class App(tk.Tk):
         self.status.pack(side='left')
         self.ecu_lbl = ttk.Label(top, text='  |  Aucun calculateur charge')
         self.ecu_lbl.pack(side='left')
+        self.veh_lbl = ttk.Label(top, text='', style='Head.TLabel', foreground='#036')
+        self.veh_lbl.pack(side='right')
+        self.index = None
 
         nb = ttk.Notebook(self)
         nb.pack(fill='both', expand=True, padx=6, pady=(0, 4))
@@ -95,6 +98,7 @@ class App(tk.Tk):
         self.logbox.pack(side='left', fill='both', expand=True)
         sb.pack(side='right', fill='y')
 
+        self._show_vehicle()
         self.after(100, self._poll)
         if self.settings.get('base'):
             self._index(self.settings['base'])
@@ -252,6 +256,17 @@ class App(tk.Tk):
 
         def done(files):
             self.db_files = files
+            self.index = None
+
+            def bg():  # index (codes projet, identifiants) construit en arriere-plan
+                try:
+                    idx = sc.build_index(files, os.path.join(HERE, 'index_base.json'), self.log)
+                except Exception as e:  # noqa
+                    self.log('Indexation : %s' % e)
+                    return
+                self.index = idx
+                self.ui(self.filter_files)
+            threading.Thread(target=bg, daemon=True).start()
             nz = sum(1 for x in files if '::' in x)
             self.log('Base : %d fichiers calculateurs trouves dans %s%s'
                      % (len(files), d, (' (dont %d dans des .zip)' % nz) if nz else ''))
@@ -275,6 +290,9 @@ class App(tk.Tk):
         ttk.Button(row, text='Arreter', command=lambda: setattr(self, '_stop', True)).pack(side='left', padx=6)
         ttk.Button(row, text='Lire les defauts de tous', command=self.scan_dtcs).pack(side='left', padx=6)
         ttk.Button(row, text='Charger le calculateur selectionne', command=self.scan_load).pack(side='left', padx=6)
+        self.only_proj = tk.BooleanVar(value=True)
+        ttk.Checkbutton(f, text='Seulement les calculateurs du projet du vehicule choisi (ex : XJA Clio 5, XJI Sandero 3)',
+                        variable=self.only_proj, command=self.filter_files).pack(anchor='w', pady=(6, 0))
         ttk.Label(f, foreground='#555', text=(
             "Interroge toutes les adresses connues de ta base et retrouve le bon fichier pour chaque calculateur. "
             "Duree : 1 a 3 min (+ indexation de la base la premiere fois). Double-clic = charger.\n"
@@ -320,7 +338,9 @@ class App(tk.Tk):
 
         def job():
             idx = sc.build_index(self.db_files, cache, self.log)
-            return sc.scan(self.link, idx, self.log, lambda: self._stop)
+            self.index = idx
+            proj = self.vehicle()[1] if self.only_proj.get() else ''
+            return sc.scan(self.link, idx, self.log, lambda: self._stop, proj)
 
         def done(res):
             self.scan_res = res
@@ -414,7 +434,12 @@ class App(tk.Tk):
     def filter_files(self):
         s = self.search.get() if hasattr(self, 'search') else ''
         self.files_lb.delete(0, 'end')
-        self._shown = [p for p in self.db_files if matches(short_name(p), s)][:3000]
+        files = self.db_files
+        proj = self.vehicle()[1] if hasattr(self, 'profile_cb') and self.only_proj.get() else ''
+        if proj and self.index:
+            keep = sc.filter_index(self.index, proj, lambda m: None)
+            files = [p for p in files if p in keep]
+        self._shown = [p for p in files if matches(short_name(p), s)][:3000]
         for p in self._shown:
             self.files_lb.insert('end', short_name(p))
 
@@ -611,6 +636,12 @@ class App(tk.Tk):
         prof = self.settings.get('profil')
         self.profile_cb.set(prof if prof in list_profiles() else (list_profiles() or [''])[0])
         self.profile_cb.bind('<<ComboboxSelected>>', lambda e: self._profile_changed())
+        ttk.Label(top, text='  Code projet :').pack(side='left')
+        self.proj_var = tk.StringVar()
+        pe = ttk.Entry(top, textvariable=self.proj_var, width=6)
+        pe.pack(side='left')
+        pe.bind('<Return>', lambda e: self.save_projet())
+        ttk.Button(top, text='OK', width=3, command=self.save_projet).pack(side='left', padx=2)
         ttk.Button(top, text='Nouveau vehicule...', command=self.new_profile).pack(side='left', padx=4)
         self.clear_after = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text='Effacer les defauts apres codage', variable=self.clear_after).pack(side='left')
@@ -643,10 +674,36 @@ class App(tk.Tk):
                 info += '\n  (a completer : ajoute les etapes depuis l\'onglet Configuration)'
             ttk.Label(box, text=info, justify='left').pack(side='left', padx=10)
 
+    def vehicle(self):
+        """(nom du vehicule, code projet) du profil choisi."""
+        nom = self.profile_cb.get() if hasattr(self, 'profile_cb') else ''
+        if not nom:
+            return '', ''
+        return nom, dg.load_profile(profile_path(nom)).get('projet', '').strip().upper()
+
+    def _show_vehicle(self):
+        nom, proj = self.vehicle()
+        self.veh_lbl.configure(text=('Vehicule : %s%s' % (nom, ' (%s)' % proj if proj else '')) if nom else '')
+        if hasattr(self, 'proj_var'):
+            self.proj_var.set(proj)
+
+    def save_projet(self):
+        nom = self.profile_cb.get()
+        if not nom:
+            return
+        prof = dg.load_profile(profile_path(nom))
+        prof['projet'] = self.proj_var.get().strip().upper()
+        dg.save_profile(profile_path(nom), prof)
+        self.log('Code projet de %s : %s' % (nom, prof['projet'] or '(aucun)'))
+        self._show_vehicle()
+        self.filter_files()
+
     def _profile_changed(self):
         self.settings['profil'] = self.profile_cb.get()
         self._save_settings()
         self.fill_buttons()
+        self._show_vehicle()
+        self.filter_files()
 
     def new_profile(self):
         win = tk.Toplevel(self)
@@ -654,13 +711,16 @@ class App(tk.Tk):
         ttk.Label(win, text='Nom du vehicule (ex : Captur 2 2021) :').pack(padx=10, pady=6)
         e = ttk.Entry(win, width=35)
         e.pack(padx=10)
+        ttk.Label(win, text='Code projet Renault (ex : XJA Clio 5, XJI Sandero 3) :').pack(padx=10, pady=6)
+        pj = ttk.Entry(win, width=8)
+        pj.pack(padx=10)
 
         def ok():
             nom = ''.join(c for c in e.get().strip() if c not in '\\/:*?"<>|')
             if not nom:
                 return
             if not os.path.exists(profile_path(nom)):
-                dg.save_recipes(profile_path(nom), [])
+                dg.save_profile(profile_path(nom), {'projet': pj.get().strip().upper(), 'boutons': []})
             self.profile_cb.set(nom)
             self._profile_changed()
             win.destroy()
