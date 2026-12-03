@@ -68,6 +68,29 @@
       "conseil": "Pages de l'ordinateur de bord, menus ADAS, alertes, indicateur d'entretien / pression des pneus."
     },
     {
+      "nom": "Cockpit : reglages rapides vehicule (essuie-glace auto, aides a la conduite, retros...)",
+      "calculateurs": [
+        "Tableau de bord",
+        "UCH / BCM (habitacle)",
+        "Multimedia"
+      ],
+      "parametres": "reglage|reglages|setting|settings|personnalisation|personalisation|personalization|personnalis|customi|parametrage|parametres vehicule|menu vehicule|vehicle menu|menu vehicle|vehicle setting|quick|rapide|raccourci|shortcut|ihm|hmi|maitre|master|essuie|essuyage|wiper|pluie|rain|aide a la conduite|aides a la conduite|driving aid|adas|retro|mirror|rabattement|folding|eclairage auto|feux auto|auto light",
+      "bouton": "Reglages rapides dans le cockpit",
+      "conseil": "Fait apparaitre dans le tableau de bord le menu des reglages vehicule (essuie-glace auto, aides a la conduite, retroviseurs...) qu'on a normalement sur l'ecran 7 pouces. Sur le TABLEAU DE BORD : presence du menu reglages / personnalisation. Sur l'UCH (et parfois le multimedia) : quel afficheur gere la personnalisation (TDB ou multimedia). Le menu se pilote ensuite avec les touches du volant."
+    },
+    {
+      "nom": "Cockpit : affichage des radars de recul (aide au parking)",
+      "calculateurs": [
+        "Tableau de bord",
+        "Aide au parking",
+        "UCH / BCM (habitacle)",
+        "Multimedia"
+      ],
+      "parametres": "park|parking|stationnement|upa|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|radar|recul|reverse|visualisation|graphique|graphic",
+      "bouton": "Radars de recul dans le cockpit",
+      "conseil": "Affiche le graphique des radars (obstacles avant / arriere) dans le tableau de bord, comme sur l'ecran. Sur le TABLEAU DE BORD : affichage / presence de l'aide au parking. Sur le calculateur d'aide au parking ou l'UCH : afficheur utilise (TDB). Ne pas desactiver l'affichage sur le multimedia si tu veux les deux."
+    },
+    {
       "nom": "Ecran multimedia 10 pouces",
       "calculateurs": [
         "Multimedia",

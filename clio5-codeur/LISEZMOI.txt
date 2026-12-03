@@ -36,6 +36,9 @@ UTILISATION
    REGLAGES DU COCKPIT : codages "Cockpit : ..." (themes / vues, animation de demarrage et
    balayage des aiguilles, vitesse numerique / unites / langue, ordinateur de bord / menus)
    et "Cockpit : TOUS les reglages" (tout le tableau de bord, avec la case Filtrer).
+   "Cockpit : reglages rapides vehicule" = mettre dans le tableau de bord le menu des
+   reglages de l'ecran 7" (essuie-glace auto, aides a la conduite, retros...), pilote au volant.
+   "Cockpit : affichage des radars de recul" = graphique des radars dans le tableau de bord.
    Le catalogue est dans codages.json (modifiable : calculateurs et mots-cles par codage).
    Alarme : sirene (et capteurs volumetriques) montes. Vitres : leve-vitres impulsionnels
    avec anti-pincement obligatoires.

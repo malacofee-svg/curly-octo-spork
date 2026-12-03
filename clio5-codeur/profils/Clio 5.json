@@ -35,6 +35,16 @@
       "nom": "Reglages cockpit",
       "description": "Reglages du tableau de bord (themes, animation, vitesse numerique, menus...).",
       "etapes": []
+    },
+    {
+      "nom": "Reglages rapides dans le cockpit",
+      "description": "Menu reglages vehicule (essuie-glace auto, aides a la conduite, retros...) dans le tableau de bord.",
+      "etapes": []
+    },
+    {
+      "nom": "Radars de recul dans le cockpit",
+      "description": "Affichage des radars de stationnement dans le tableau de bord.",
+      "etapes": []
     }
   ]
 }

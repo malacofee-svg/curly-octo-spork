@@ -40,6 +40,16 @@
       "nom": "Vitres a la telecommande",
       "description": "Montee / descente des vitres par appui long sur la telecommande.",
       "etapes": []
+    },
+    {
+      "nom": "Reglages rapides dans le cockpit",
+      "description": "Menu reglages vehicule (essuie-glace auto, aides a la conduite, retros...) dans le tableau de bord.",
+      "etapes": []
+    },
+    {
+      "nom": "Radars de recul dans le cockpit",
+      "description": "Affichage des radars de stationnement dans le tableau de bord.",
+      "etapes": []
     }
   ]
 }
