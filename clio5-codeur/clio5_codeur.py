@@ -234,10 +234,13 @@ class App(tk.Tk):
             self.link.close()
 
         def job():
-            return FakeElm(self.log) if sim else Elm(port, 0 if baud == 'Auto' else baud, self.log)
+            return FakeElm(self.log) if sim else Elm(port, 0 if baud == 'Auto' else baud, self.log, self.settings.get('baud_ok'))
 
         def done(link):
             self.link = link
+            if getattr(link, 'baud', None) and self.settings.get('baud_ok') != link.baud:
+                self.settings['baud_ok'] = link.baud  # essayee en premier la prochaine fois
+                self._save_settings()
             self.diag = dg.Diag(link, self.log)
             self.status.configure(text='Connecte (%s)' % ('SIMULATION' if sim else port.split(' - ')[0]),
                                   foreground='#070')

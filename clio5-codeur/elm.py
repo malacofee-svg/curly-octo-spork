@@ -37,8 +37,9 @@ def list_ports():
 class Elm:
     BAUDS = (115200, 38400, 230400, 500000, 9600, 57600, 1000000, 2000000)
 
-    def __init__(self, port, baud=0, log=print):
-        """baud = 0 (ou 'auto') : essaie automatiquement les vitesses courantes."""
+    def __init__(self, port, baud=0, log=print, prefer=None):
+        """baud = 0 (ou 'Auto') : essaie les vitesses courantes, en commencant par 'prefer'
+        (la derniere vitesse qui a marche, memorisee par l'appli)."""
         if serial is None:
             raise ElmError("Module 'pyserial' manquant : lance  py -m pip install pyserial")
         self.log = log
@@ -49,21 +50,34 @@ class Elm:
             baud = int(baud)
         except (TypeError, ValueError):
             baud = 0
-        essais = [baud] + [b for b in self.BAUDS if b != baud] if baud else list(self.BAUDS)
+        try:
+            prefer = int(prefer or 0)
+        except (TypeError, ValueError):
+            prefer = 0
+        first = [b for b in (baud, prefer) if b]
+        essais = list(dict.fromkeys(first + [b for b in self.BAUDS if not baud]))
+        try:
+            self.ser = serial.Serial(self.port, essais[0], timeout=0.05)
+        except Exception as e:
+            raise ElmError("Impossible d'ouvrir %s : %s\n(port deja utilise par un autre logiciel : ferme PyRen, "
+                           "DDT4All, CanClip... ou debranche/rebranche le cable USB)" % (self.port, e))
+        t0 = time.time()
         recus = []
-        for b in essais:
-            try:
-                self.ser = serial.Serial(self.port, b, timeout=0.1)
-            except Exception as e:
-                raise ElmError("Impossible d'ouvrir %s : %s (port deja utilise par un autre logiciel ?)" % (self.port, e))
-            self.log("Essai %s a %d bauds..." % (self.port, b))
-            if self._probe():
-                self.baud = b
-                self.log("Interface trouvee a %d bauds" % b)
-                self._init()
-                return
-            recus.append('%d: %r' % (b, self.version[:20]))
-            self.close()
+        # 1er passage rapide (ATI seul), 2e passage avec redemarrage du boitier (ATZ) si rien n'a repondu
+        for reset in (False, True):
+            for b in essais:
+                try:
+                    self.ser.baudrate = b
+                except Exception:
+                    continue
+                if self._probe(reset):
+                    self.baud = b
+                    self.log("Interface trouvee a %d bauds (%.1f s)" % (b, time.time() - t0))
+                    self._init()
+                    return
+                if reset:
+                    recus.append('%d: %r' % (b, self.version[:20]))
+        self.close()
         raise ElmError("Pas de reponse ELM327 / OBDLink sur %s.\nVitesses essayees : %s\n"
                        "Verifie que c'est le bon port COM (Gestionnaire de peripheriques), que le boitier est "
                        "branche sur la prise OBD, contact mis, et qu'aucun autre logiciel (PyRen, DDT4All...) n'utilise le port."
@@ -74,17 +88,19 @@ class Elm:
         t = txt.upper()
         return 'ELM' in t or 'STN' in t or 'OBDLINK' in t
 
-    def _probe(self):
-        """Reveille l'interface et verifie qu'elle repond a cette vitesse."""
+    def _probe(self, reset=False):
+        """Verifie que l'interface repond a la vitesse actuelle du port."""
         try:
-            self.ser.write(b'\r\r'); time.sleep(0.2); self.ser.reset_input_buffer()
-            self.version = self._raw('ATI', timeout=1.5)
-            if self._ok(self.version):
-                return True
-            r = self._raw('ATZ', timeout=3)
-            time.sleep(0.5)
-            self.version = self._raw('ATI', timeout=1.5) or r
-            return self._ok(self.version) or self._ok(r)
+            self.ser.write(b'\r')
+            time.sleep(0.05)
+            self.ser.reset_input_buffer()
+            if reset:
+                r = self._raw('ATZ', timeout=2.5)
+                if self._ok(r):
+                    self.version = r.splitlines()[-1]
+                    return True
+            self.version = self._raw('ATI', timeout=0.6)
+            return self._ok(self.version)
         except Exception:
             return False
 
@@ -95,12 +111,14 @@ class Elm:
             pass
 
     def _raw(self, cmd, timeout=3.0):
+        """Envoie une commande et rend la reponse des que le boitier affiche '>' (pas d'attente fixe)."""
         self.ser.reset_input_buffer()
         self.ser.write((cmd + '\r').encode('ascii'))
         buf = b''
         t0 = time.time()
         while time.time() - t0 < timeout:
-            chunk = self.ser.read(256)
+            n = self.ser.in_waiting
+            chunk = self.ser.read(n if n else 1)
             if chunk:
                 buf += chunk
                 if b'>' in buf:
@@ -114,7 +132,7 @@ class Elm:
 
     def _init(self):
         # reglages communs envoyes UNE fois (set_ecu n'envoie ensuite que l'adresse : scan bien plus rapide)
-        for c in ('ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0',
+        for c in ('ATD', 'ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0',
                   'ATFCSH 7E0', 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1'):
             self.at(c)
         self.cur_proto = 'ATSP6'
