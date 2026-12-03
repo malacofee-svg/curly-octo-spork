@@ -56,15 +56,39 @@ class MainActivity : Activity() {
     private val tabs = LinkedHashMap<String, () -> View>()
     private var curTab = ""
 
+    // ======================= couleurs (theme atelier) =======================
+    private object C {
+        val TEXTE = Color.parseColor("#ECEFF1"); val GRIS = Color.parseColor("#9AA5B1"); val CARTE = Color.parseColor("#262C34")
+        val JAUNE = Color.parseColor("#FFC107"); val ROUGE = Color.parseColor("#E53935"); val VERT = Color.parseColor("#2E7D32")
+        val TITRE = Color.parseColor("#FFD54F")
+        val ONGLETS = mapOf("Connexion" to "#1E88E5", "Scan" to "#00ACC1", "Assistant" to "#8E24AA", "Calculateur" to "#F4511E",
+            "Config" to "#3949AB", "Boutons" to "#43A047", "Journal" to "#607D8B").mapValues { Color.parseColor(it.value) }
+        val RAPIDES = listOf("#1E88E5", "#8E24AA", "#00897B", "#F4511E", "#3949AB", "#C2185B", "#6D4C41", "#00ACC1").map { Color.parseColor(it) }
+    }
+    private fun paint(v: View, color: Int, radius: Int = 10, stroke: Int = 0) {
+        val g = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(2), stroke) }
+        v.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x55FFFFFF), g, null)
+    }
+    private fun Button.colored(color: Int, textCol: Int = Color.WHITE): Button = apply {
+        paint(this, color); setTextColor(textCol); stateListAnimator = null; elevation = dp(2).toFloat()
+        (layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(dp(4), dp(4), dp(4), dp(4))
+    }
+    private fun card(): LinearLayout = vbox(12).apply { paint(this, C.CARTE, 12) }
+
     // ======================= outils d'interface =======================
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun vbox(pad: Int = 10) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(pad), dp(pad), dp(pad), dp(pad)) }
     private fun hbox() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private fun label(t: String, size: Float = 15f, bold: Boolean = false, color: Int = Color.DKGRAY) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(4), 0, dp(4))
+    private fun label(t: String, size: Float = 15f, bold: Boolean = false, color: Int = 0) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(if (color != 0) color else if (bold) C.TITRE else C.TEXTE)
+        if (bold) setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(if (bold) 10 else 4), 0, dp(4))
     }
     private fun btn(t: String, big: Boolean = false, f: () -> Unit) = Button(this).apply {
         text = t; isAllCaps = false; textSize = if (big) 17f else 14f; setOnClickListener { f() }
+        if (big) { setTypeface(typeface, Typeface.BOLD); minHeight = dp(58) }
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        paint(this, if (big) C.JAUNE else Color.parseColor("#37414D")); setTextColor(if (big) Color.BLACK else C.TEXTE)
+        stateListAnimator = null
     }
     private fun edit(hint: String, onChange: (String) -> Unit = {}) = EditText(this).apply {
         this.hint = hint; isSingleLine = true
@@ -74,10 +98,10 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
     }
-    private fun scrollRow(vararg v: View) = HorizontalScrollView(this).apply { addView(hbox().apply { v.forEach { addView(it) } }) }
+    private fun scrollRow(vararg v: View) = HorizontalScrollView(this).apply { addView(hbox().apply { v.forEach { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }) } }) }
     private fun LinearLayout.fill(v: View) { addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)) }
 
-    private class Line(val text: String, val color: Int = Color.BLACK)
+    private class Line(val text: String, val color: Int = 0)
     private fun listView(items: List<Line>, onClick: (Int) -> Unit = {}): ListView = ListView(this).apply {
         adapter = object : BaseAdapter() {
             override fun getCount() = items.size
@@ -85,7 +109,7 @@ class MainActivity : Activity() {
             override fun getItemId(p: Int) = p.toLong()
             override fun getView(p: Int, cv: View?, parent: ViewGroup?): View =
                 ((cv as? TextView) ?: TextView(this@MainActivity).apply { textSize = 14f; setPadding(dp(8), dp(10), dp(8), dp(10)) })
-                    .apply { text = items[p].text; setTextColor(items[p].color) }
+                    .apply { text = items[p].text; setTextColor(if (items[p].color != 0) items[p].color else C.TEXTE) }
         }
         setOnItemClickListener { _, _, pos, _ -> onClick(pos) }
     }
@@ -126,7 +150,7 @@ class MainActivity : Activity() {
             ecu?.let { append("\n${it.name} (${it.filename}) - ${params.size} parametres") }
             if (busy) append("\n... operation en cours ...")
         }
-        status.setBackgroundColor(if (link == null) Color.parseColor("#B00020") else Color.parseColor("#1B5E20"))
+        status.setBackgroundColor(if (link == null) Color.parseColor("#C62828") else C.VERT)
     }
 
     private fun needLink(): Boolean { if (diag == null) { msg("Pas connecte", "Connecte d'abord l'OBDLink (onglet Connexion)."); return false }; return true }
@@ -142,7 +166,7 @@ class MainActivity : Activity() {
         assets.open("codages.json").bufferedReader().use { Assistant.load(it.readText()) }.let { types = it.first; codages = it.second }
 
         val root = vbox(0)
-        status = label("", 14f, true, Color.WHITE).apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
+        status = label("", 15f, true, Color.WHITE).apply { setPadding(dp(12), dp(8), dp(12), dp(8)) }
         root.addView(status)
         tabs["Connexion"] = ::tabConnexion; tabs["Scan"] = ::tabScan; tabs["Assistant"] = ::tabAssistant
         tabs["Calculateur"] = ::tabCalculateur; tabs["Config"] = ::tabConfig; tabs["Boutons"] = ::tabBoutons; tabs["Journal"] = ::tabJournal
@@ -150,12 +174,12 @@ class MainActivity : Activity() {
         val names = tabs.keys.toList()
         for (line in listOf(names.take(4), names.drop(4))) {
             val row = hbox()
-            for (t in line) row.addView(btn(t) { show(t) }.apply { textSize = 13f; setPadding(0, 0, 0, 0); tabBtns[t] = this },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            root.addView(row)
+            for (t in line) row.addView(btn(t) { show(t) }.apply { textSize = 13f; setPadding(0, dp(10), 0, dp(10)); setTextColor(Color.WHITE); tabBtns[t] = this },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            root.addView(row.apply { setPadding(dp(3), dp(2), dp(3), 0) })
         }
         content = FrameLayout(this); root.fill(content)
-        logMini = label("", 12f, false, Color.GRAY).apply { setPadding(dp(8), dp(2), dp(8), dp(4)); maxLines = 2; setOnClickListener { show("Journal") } }
+        logMini = label("", 12f, false, C.GRIS).apply { setPadding(dp(8), dp(2), dp(8), dp(4)); maxLines = 2; setOnClickListener { show("Journal") } }
         root.addView(logMini)
         setContentView(root)
         refreshStatus()
@@ -173,7 +197,9 @@ class MainActivity : Activity() {
     private val tabBtns = HashMap<String, Button>()
     private fun show(t: String) {
         curTab = t; content.removeAllViews(); content.addView(tabs[t]!!())
-        tabBtns.forEach { (k, b) -> b.setTypeface(null, if (k == t) Typeface.BOLD else Typeface.NORMAL); b.alpha = if (k == t) 1f else 0.75f }
+        tabBtns.forEach { (k, b) -> b.setTypeface(null, if (k == t) Typeface.BOLD else Typeface.NORMAL)
+            val c = C.ONGLETS[k] ?: Color.GRAY
+            if (k == t) paint(b, c, 10, Color.WHITE) else paint(b, Color.argb(110, Color.red(c), Color.green(c), Color.blue(c)), 10) }
     }
 
     // ======================= base =======================
@@ -245,7 +271,7 @@ class MainActivity : Activity() {
                 File(filesDir, "base").deleteRecursively(); prefs.edit().remove("tree").apply(); File(filesDir, "index_base.json").delete(); reloadBase()
             }
         })
-        v.addView(label("Sauvegardes et journal : Android/data/fr.codeur.renault/files/sauvegardes", 12f, color = Color.GRAY))
+        v.addView(label("Sauvegardes et journal : Android/data/fr.codeur.renault/files/sauvegardes", 12f, color = C.GRIS))
         return ScrollView(this).apply { addView(v) }
     }
 
@@ -301,9 +327,9 @@ class MainActivity : Activity() {
         v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Defauts de tous") { scanDtcs() }))
         v.addView(only)
         v.addView(label("Vert = version exacte, orange = proche, rouge = meme adresse seulement. Touche une ligne pour charger le calculateur.", 12f))
-        val col = mapOf("exact" to Color.parseColor("#1B5E20"), "proche" to Color.parseColor("#E65100"), "adresse" to Color.parseColor("#B00020"))
+        val col = mapOf("exact" to Color.parseColor("#66BB6A"), "proche" to Color.parseColor("#FFA726"), "adresse" to Color.parseColor("#EF5350"))
         v.fill(listView(scanRes.map {
-            Line("${it.name}  (${it.tx}/${it.rx})${if (it.dtcs.isNotEmpty()) "  - defauts : ${it.dtcs}" else ""}\n${it.ident.supplier} ${it.ident.soft} ${it.ident.version}\n-> ${it.file.ifEmpty { "(aucun fichier)" }}  [${it.match}]", col[it.match] ?: Color.BLACK)
+            Line("${it.name}  (${it.tx}/${it.rx})${if (it.dtcs.isNotEmpty()) "  - defauts : ${it.dtcs}" else ""}\n${it.ident.supplier} ${it.ident.soft} ${it.ident.version}\n-> ${it.file.ifEmpty { "(aucun fichier)" }}  [${it.match}]", col[it.match] ?: 0)
         }) { i ->
             val r = scanRes[i]
             if (r.file.isEmpty()) msg("Scan", "Aucun fichier de la base ne correspond.")
@@ -555,7 +581,11 @@ class MainActivity : Activity() {
             val b = arr.getJSONObject(i)
             val ready = Profiles.ready(b)
             val steps = b.optJSONArray("etapes")
-            v.addView(btn(b.getString("nom"), true) { runRecipe(b, clear.isChecked) }.apply { isEnabled = ready })
+            v.addView(btn(b.getString("nom"), true) { runRecipe(b, clear.isChecked) }.apply {
+                isEnabled = ready
+                paint(this, if (ready) C.RAPIDES[i % C.RAPIDES.size] else Color.parseColor("#3A3F46"), 14)
+                setTextColor(if (ready) Color.WHITE else C.GRIS); minHeight = dp(66)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) })
             v.addView(label(b.optString("description") + "\n" + if (ready) (0 until steps!!.length()).joinToString("\n") {
                 val s = steps.getJSONObject(it); "  - ${s.optString("fichier")} : ${s.optString("parametre")} = ${s.optString("valeur")}"
             } else "  (a completer depuis l'Assistant ou l'onglet Config)", 12f))

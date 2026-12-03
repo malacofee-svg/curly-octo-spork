@@ -9,7 +9,7 @@
         android:label="Clio5 Codeur"
         android:icon="@mipmap/ic_launcher"
         android:largeHeap="true"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@style/Atelier">
         <activity
             android:name=".MainActivity"
             android:exported="true"

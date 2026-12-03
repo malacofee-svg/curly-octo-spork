@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Atelier" parent="@android:style/Theme.Material">
+        <item name="android:colorPrimary">#22272E</item>
+        <item name="android:colorPrimaryDark">#14171C</item>
+        <item name="android:colorAccent">#FFC107</item>
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:statusBarColor">#14171C</item>
+        <item name="android:navigationBarColor">#14171C</item>
+        <item name="android:textColorPrimary">#ECEFF1</item>
+        <item name="android:textColorSecondary">#AEB7C0</item>
+    </style>
+    <color name="fond">#1A1E24</color>
+</resources>
