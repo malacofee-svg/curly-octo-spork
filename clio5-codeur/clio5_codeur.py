@@ -24,7 +24,7 @@ SETTINGS = os.path.join(HERE, 'reglages.json')
 PROFILES_DIR = os.path.join(HERE, 'profils')
 
 # Mots-cles pour retrouver vite les parametres d'aide au stationnement dans la base
-PARKING_KEYWORDS = 'park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
+PARKING_KEYWORDS = 'parking|park assist|park_assist|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
 
 BLINDSPOT_KEYWORDS = ('angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|'
                      'surveillance angle|alerte angle|lateral|side')
