@@ -10,6 +10,35 @@ import math
 import os
 import string
 import xml.etree.ElementTree as ET
+import zipfile
+
+# Un fichier dans une archive est note  C:/.../base.zip::ecus/NOM.xml
+ZIPSEP = '::'
+_zips = {}
+
+
+def _zip(zpath):
+    z = _zips.get(zpath)
+    if z is None:
+        z = _zips[zpath] = zipfile.ZipFile(zpath)
+    return z
+
+
+def read_bytes(path, limit=None):
+    """Lit un fichier normal ou un fichier dans un .zip."""
+    if ZIPSEP in path:
+        zp, member = path.split(ZIPSEP, 1)
+        with _zip(zp).open(member) as f:
+            return f.read(limit) if limit else f.read()
+    with open(path, 'rb') as f:
+        return f.read(limit) if limit else f.read()
+
+
+def file_size(path):
+    if ZIPSEP in path:
+        zp, member = path.split(ZIPSEP, 1)
+        return _zip(zp).getinfo(member).file_size
+    return os.path.getsize(path)
 
 
 def _local(tag):
@@ -293,13 +322,20 @@ class Ecu:
         self.endian = 'Big'
         self.data = {}
         self.requests = {}
-        if path.lower().endswith('.json'):
-            self._load_json(path)
-        else:
-            self._load_xml(path)
+        try:
+            if path.lower().endswith('.json'):
+                self._load_json(path)
+            else:
+                self._load_xml(path)
+        except (ET.ParseError, ValueError, UnicodeDecodeError) as e:
+            raise ValueError("%s n'est pas un fichier calculateur lisible (%s)" % (self.filename, e))
+        if not self.requests:
+            raise ValueError("%s n'est pas un fichier calculateur DDT (aucune requete dedans). "
+                             "Choisis le dossier qui contient les fichiers des calculateurs "
+                             "(souvent 'ecus') ou l'archive .zip de la base." % self.filename)
 
     def _load_xml(self, path):
-        root = ET.parse(path).getroot()
+        root = ET.fromstring(read_bytes(path))
         target = _first(root, 'Target')
         if target is not None:
             self.name = target.get('Name', '')
@@ -327,8 +363,9 @@ class Ecu:
                 self.data[dd.name] = dd
 
     def _load_json(self, path):
-        with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-            js = json.load(f)
+        js = json.loads(read_bytes(path).decode('utf-8', 'ignore'))
+        if not isinstance(js, dict):
+            raise ValueError('JSON non reconnu')
         obd = js.get('obd', {})
         self.protocol = obd.get('protocol', '')
         self.tx = obd.get('send_id', '')
@@ -402,13 +439,33 @@ class Ecu:
         return bl
 
 
+IGNORE = ('recettes.json', 'reglages.json', 'index_base.json', 'db.json', 'eculist.json',
+          'projects.json', 'vehicles.json', 'settings.json', 'options.json')
+
+
+def _is_candidate(name):
+    n = os.path.basename(name).lower()
+    return (n.endswith('.xml') or n.endswith('.json')) and n not in IGNORE
+
+
 def index_database(folder):
-    """Liste les fichiers calculateurs (.xml / .json) d'un dossier (recursif)."""
+    """
+    Liste les fichiers calculateurs (.xml / .json) d'un dossier, sous-dossiers compris,
+    y compris ceux ranges dans des archives .zip (ex : ecu.zip, DDT2000data.zip).
+    """
     out = []
-    for dirpath, _, files in os.walk(folder):
+    for dirpath, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d.lower() not in ('sauvegardes', 'profils', '__pycache__')]
         for f in files:
-            fl = f.lower()
-            if fl.endswith('.xml') or (fl.endswith('.json') and fl not in ('recettes.json',)):
-                out.append(os.path.join(dirpath, f))
+            full = os.path.join(dirpath, f)
+            if f.lower().endswith('.zip'):
+                try:
+                    for m in _zip(full).namelist():
+                        if _is_candidate(m) and not m.endswith('/'):
+                            out.append(full + ZIPSEP + m)
+                except (zipfile.BadZipFile, OSError):
+                    pass
+            elif _is_candidate(f):
+                out.append(full)
     out.sort(key=lambda p: os.path.basename(p).lower())
     return out

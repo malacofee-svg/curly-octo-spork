@@ -241,7 +241,15 @@ class App(tk.Tk):
 
         def done(files):
             self.db_files = files
-            self.log('Base : %d fichiers calculateurs trouves dans %s' % (len(files), d))
+            nz = sum(1 for x in files if '::' in x)
+            self.log('Base : %d fichiers calculateurs trouves dans %s%s'
+                     % (len(files), d, (' (dont %d dans des .zip)' % nz) if nz else ''))
+            if len(files) < 50:
+                messagebox.showwarning('Base', (
+                    "Seulement %d fichier(s) trouve(s) dans :\n%s\n\n"
+                    "Ce n'est sans doute pas le bon dossier. Il faut celui qui contient des centaines "
+                    "de fichiers calculateurs .xml (souvent un dossier 'ecus'), ou une archive "
+                    "comme ecu.zip / DDT2000data.zip.") % (len(files), d))
             self.filter_files()
         self.run(lambda: index_database(d), done)
 

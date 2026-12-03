@@ -8,6 +8,7 @@ import json
 import os
 import re
 
+from ddt import read_bytes, file_size
 from elm import ElmError
 
 RE_TARGET = re.compile(r'<Target[^>]*\bName="([^"]*)"')
@@ -21,8 +22,7 @@ def _ident_file(path):
     """Lit rapidement le debut d'un fichier calculateur (nom, adresses CAN, identifiants)."""
     try:
         if path.lower().endswith('.json'):
-            with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-                js = json.load(f)
+            js = json.loads(read_bytes(path).decode('utf-8', 'ignore'))
             obd = js.get('obd', {})
             if obd.get('protocol') != 'CAN':
                 return None
@@ -31,8 +31,7 @@ def _ident_file(path):
                    for a in js.get('autoidents', [])]
             return {'name': js.get('ecuname', ''), 'tx': str(obd.get('send_id', '')).upper(),
                     'rx': str(obd.get('recv_id', '')).upper(), 'ids': ids}
-        with open(path, 'rb') as f:
-            head = f.read(300000).decode('latin-1', 'ignore')
+        head = read_bytes(path, 300000).decode('latin-1', 'ignore')
         s, r = RE_SEND.search(head), RE_RECV.search(head)
         if not s or not r:
             return None
@@ -61,7 +60,7 @@ def build_index(files, cache_path, log=print):
     for p in files:
         key = os.path.basename(p)
         c = cache.get(key)
-        if c and c.get('size') == os.path.getsize(p):
+        if c and c.get('size') == file_size(p):
             out[p] = c
         else:
             todo.append(p)
@@ -69,7 +68,7 @@ def build_index(files, cache_path, log=print):
         log("Indexation de %d fichiers de la base (une seule fois)..." % len(todo))
     for i, p in enumerate(todo):
         info = _ident_file(p) or {}
-        info['size'] = os.path.getsize(p)
+        info['size'] = file_size(p)
         out[p] = info
         if i and i % 500 == 0:
             log("  %d / %d" % (i, len(todo)))
