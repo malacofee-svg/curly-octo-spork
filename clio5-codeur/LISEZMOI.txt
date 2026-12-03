@@ -75,6 +75,15 @@ ACTIVER CARPLAY / ANDROID AUTO SANS FIL
    ATTENTION : le sans-fil ne marche que si le multimedia a le materiel wifi et une version
    de logiciel qui le gere. Sinon l'option ne sert a rien (ou le parametre n'existe pas).
 
+ACTIVER L'ECLAIRAGE D'AMBIANCE
+1. Les LED d'ambiance et leur faisceau doivent etre montes (sinon defauts, rien ne s'allume).
+2. Scan, charger l'UCH (BCM), SAUVEGARDER TOUTE LA CONFIG.
+3. Onglet Configuration : bouton "Eclairage ambiance", "Lire les valeurs actuelles",
+   mettre la presence a "Avec" / "Present" / "Oui".
+4. Faire pareil sur le MULTIMEDIA (pour avoir le menu couleur / intensite a l'ecran).
+5. Ajouter chaque parametre au bouton "Activer eclairage d'ambiance".
+   Couper le contact 1 min, puis regler la couleur dans le menu du multimedia.
+
 LIMITES
 - Calculateurs CAN uniquement (c'est le cas sur Clio 5).
 - Si un calculateur repond "Acces securise refuse (code 33)", il demande un deverrouillage

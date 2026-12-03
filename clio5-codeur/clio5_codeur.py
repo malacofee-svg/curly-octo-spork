@@ -26,6 +26,8 @@ PARKING_KEYWORDS = 'park|parking|stationnement|upa|radar|sonar|ultrason|obstacle
 
 BLINDSPOT_KEYWORDS = ('angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|'
                      'surveillance angle|alerte angle|lateral|side')
+AMBIENT_KEYWORDS = ('ambiance|ambiant|ambient|ambiente|mood|multi-sense|multisense|'
+                    'eclairage interieur|eclairage d\'ambiance|led interieur|couleur|colour|color')
 CARPLAY_KEYWORDS = ('carplay|car play|android|projection|smartphone|replication|mirror|'
                     'wifi|wi-fi|wireless|sans fil|apple')
 
@@ -512,6 +514,8 @@ class App(tk.Tk):
         ttk.Button(row, text='Aide au stationnement', command=lambda: self.pfilter.set(PARKING_KEYWORDS)) \
             .pack(side='left', padx=2)
         ttk.Button(row, text='Angle mort', command=lambda: self.pfilter.set(BLINDSPOT_KEYWORDS)) \
+            .pack(side='left', padx=2)
+        ttk.Button(row, text='Eclairage ambiance', command=lambda: self.pfilter.set(AMBIENT_KEYWORDS)) \
             .pack(side='left', padx=2)
         ttk.Button(row, text='CarPlay / Android Auto', command=lambda: self.pfilter.set(CARPLAY_KEYWORDS)) \
             .pack(side='left', padx=2)

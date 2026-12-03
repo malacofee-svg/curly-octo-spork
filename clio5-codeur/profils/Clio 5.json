@@ -15,6 +15,11 @@
       "nom": "Activer CarPlay / Android Auto sans fil",
       "description": "Active la connexion sans fil (wifi) du telephone sur le multimedia, si le materiel et le logiciel le permettent.",
       "etapes": []
+    },
+    {
+      "nom": "Activer eclairage d'ambiance",
+      "description": "Active l'eclairage d'ambiance (LED interieures) et son menu sur le multimedia. Les LED et leur faisceau doivent etre montes.",
+      "etapes": []
     }
   ]
 }
