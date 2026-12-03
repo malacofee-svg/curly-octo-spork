@@ -674,7 +674,7 @@ class MainActivity : Activity() {
         }
         val quick = linkedMapOf(
             "Parking" to "parking|park assist|park_assist|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc",
-            "Angle mort" to "angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|surveillance angle|alerte angle|lateral|side",
+            "Angle mort" to "angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|surveillance angle|alerte angle|lateral|sidesonar|side_sonar|nodeupa_sonar|upa_sonar",
             "CarPlay" to "carplay|car play|android|projection|smartphone|replication|mirror|wifi|wi-fi|wireless|sans fil|apple",
             "Ambiance" to "ambiance|ambiant|ambient|ambiente|mood|multi-sense|multisense|eclairage interieur|led interieur|couleur|colour|color",
             "Ecran" to "ecran|afficheur|display|pouce|inch", "Tout" to "")

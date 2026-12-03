@@ -28,7 +28,7 @@ PROFILES_DIR = os.path.join(HERE, 'profils')
 PARKING_KEYWORDS = 'parking|park assist|park_assist|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
 
 BLINDSPOT_KEYWORDS = ('angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|'
-                     'surveillance angle|alerte angle|lateral|side')
+                     'surveillance angle|alerte angle|lateral|sidesonar|side_sonar|nodeupa_sonar|upa_sonar')
 AMBIENT_KEYWORDS = ('ambiance|ambiant|ambient|ambiente|mood|multi-sense|multisense|'
                     'eclairage interieur|eclairage d\'ambiance|led interieur|couleur|colour|color')
 CARPLAY_KEYWORDS = ('carplay|car play|android|projection|smartphone|replication|mirror|'
