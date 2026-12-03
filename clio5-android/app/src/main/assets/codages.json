@@ -72,7 +72,7 @@
       "calculateurs": [
         "Tableau de bord"
       ],
-      "parametres": "menu|affichage menu|afficher menu|display menu|menu display|show menu|menu reglage|reglages|setting|personnalis|personaliz|customi",
+      "parametres": "usersetmenu|clusterusersetmenu|user set menu|usermenu|menu|affichage menu|afficher menu|display menu|menu display|show menu|menu reglage|reglages|setting|personnalis|personaliz|customi",
       "bouton": "Reglages rapides dans le cockpit",
       "conseil": "Menu REGLAGES du compteur (touches du volant). Il a plusieurs rubriques : Tableau de bord, Vehicule, Aides parking, Aides conduite... et d'autres selon le codage. Dans la configuration du TABLEAU DE BORD, cherche les parametres du type 'afficher menu' / 'display menu' (francais ou anglais). Fais 'Lire valeurs' : chaque menu affiche sa valeur actuelle. Note ce qui est sur Non / Absent avant de changer quoi que ce soit."
     },
@@ -84,7 +84,7 @@
         "UCH / BCM (habitacle)",
         "Multimedia"
       ],
-      "parametres": "park|parking|stationnement|upa|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|radar|recul|reverse|visualisation|graphique|graphic",
+      "parametres": "parking|stationnement|upa|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|radar|recul|reverse|visualisation|graphique|graphic|park assist|park_assist|parkassist|frontupa|rearupa|nodeupa",
       "bouton": "Radars de recul dans le cockpit",
       "conseil": "Affiche le graphique des radars (obstacles avant / arriere) dans le tableau de bord, comme sur l'ecran. Sur le TABLEAU DE BORD : affichage / presence de l'aide au parking. Sur le calculateur d'aide au parking ou l'UCH : afficheur utilise (TDB). Ne pas desactiver l'affichage sur le multimedia si tu veux les deux."
     },
@@ -107,7 +107,7 @@
         "Multimedia",
         "Tableau de bord"
       ],
-      "parametres": "park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur",
+      "parametres": "parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|park assist|park_assist|parkassist|frontupa|rearupa|nodeupa",
       "bouton": "Desactiver radars AVANT",
       "conseil": "Ne changer que les parametres AVANT (av, front, avant). Si l'angle mort utilise les memes capteurs, voir le codage 'radars avant + angle mort'."
     },
@@ -119,7 +119,7 @@
         "Multimedia",
         "Tableau de bord"
       ],
-      "parametres": "park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur",
+      "parametres": "parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|park assist|park_assist|parkassist|frontupa|rearupa|nodeupa",
       "bouton": "Desactiver radars ARRIERE",
       "conseil": "Ne changer que les parametres ARRIERE (ar, rear, arriere)."
     },
@@ -131,7 +131,7 @@
         "Multimedia",
         "Tableau de bord"
       ],
-      "parametres": "park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur",
+      "parametres": "parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|park assist|park_assist|parkassist|frontupa|rearupa|nodeupa",
       "bouton": "Desactiver radars AVANT + ARRIERE",
       "conseil": "Desactive l'aide au parking avant ET arriere. Souvent un seul parametre 'presence aide au parking' (sinon un AVANT et un ARRIERE). Si l'angle mort utilise les memes capteurs (Sandero 3), le desactiver aussi sinon defaut / voyant."
     },
@@ -144,7 +144,7 @@
         "Tableau de bord",
         "Multimedia"
       ],
-      "parametres": "park|parking|stationnement|upa|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|surveillance angle|alerte angle|lateral|side",
+      "parametres": "parking|stationnement|upa|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur|angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|surveillance angle|alerte angle|lateral|side|park assist|park_assist|parkassist|frontupa|rearupa|nodeupa|bswradar|bswsonar|nodebsw|vnodebsw",
       "bouton": "Desactiver radars AVANT + angle mort",
       "conseil": "Sur Sandero 3, l'angle mort utilise les capteurs ultrasons : desactiver les deux ensemble, sinon defaut / voyant."
     },

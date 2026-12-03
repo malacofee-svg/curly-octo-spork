@@ -436,10 +436,12 @@ class MainActivity : Activity() {
         run({
             val (t, missing) = Assistant.targets(c, types, scanRes)
             val rows = ArrayList<Row>()
+            val faits = HashSet<String>()
             for ((typ, r) in t) {
                 val e = base.find(r.file) ?: continue
+                if (!faits.add(e.name)) continue  // meme fichier trouve deux fois
                 val x = base.loadEcu(e)
-                val ps = x.configParams().filter { Txt.matches(it.name, c.parametres) }
+                val ps = x.configParams().filter { Txt.matches(it.name, c.parametres) }.distinctBy { it.name }
                 log("  $typ (${x.filename}) : ${ps.size} parametre(s)")
                 ps.forEach { rows.add(Row(typ, x, it)) }
             }

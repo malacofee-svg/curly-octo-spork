@@ -52,4 +52,9 @@ def find_targets(codage, types, scan_res):
 def collect_params(codage, ecu):
     """Parametres modifiables de ce calculateur qui correspondent au codage."""
     kw = codage.get('parametres', '')
-    return [p for p in ecu.config_params() if matches(p[0], kw)]
+    out, vus = [], set()
+    for p in ecu.config_params():  # un meme parametre peut avoir 2 requetes d'ecriture : on ne le montre qu'une fois
+        if p[0] not in vus and matches(p[0], kw):
+            vus.add(p[0])
+            out.append(p)
+    return out

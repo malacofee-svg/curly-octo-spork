@@ -300,8 +300,7 @@ class Ecu private constructor(val filename: String) {
             val r = reads[rd + ident] ?: continue
             for (p in w.sentItems.keys) if (data.containsKey(p)) out.add(Param(p, w, r))
         }
-        out.sortBy { it.name.lowercase() }
-        return out
+        return out.distinctBy { it.name }.sortedBy { it.name.lowercase() }  // 1 ligne par parametre
     }
 
     fun itemFor(p: Param): Item = p.read.recvItems[p.name] ?: p.write.sentItems[p.name]!!

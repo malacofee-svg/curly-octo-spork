@@ -523,11 +523,12 @@ class App(tk.Tk):
 
         def job():
             targets, missing = asst.find_targets(c, self.as_types, self.scan_res)
-            rows = []
+            rows, faits = [], set()
             for typ, r in targets:
                 path = self.find_file(r['fichier'])
-                if not path:
+                if not path or path in faits:
                     continue
+                faits.add(path)
                 if path not in self.as_ecus:
                     self.as_ecus[path] = Ecu(path)
                 ecu = self.as_ecus[path]

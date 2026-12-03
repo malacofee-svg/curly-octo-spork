@@ -504,7 +504,7 @@ class Ecu:
         for r in self.requests.values():
             if r.sentbytes[:2] in ('22', '21'):
                 reads.setdefault(r.sentbytes, r)
-        out = []
+        out, vus = [], set()
         for w in self.requests.values():
             svc = w.sentbytes[:2]
             if svc not in WRITE_SERVICES:
@@ -515,7 +515,8 @@ class Ecu:
             if rd is None:
                 continue
             for pname in w.sent_items:
-                if pname in self.data:
+                if pname in self.data and pname not in vus:  # 1 seule ligne par parametre (le meme peut avoir 2 ecritures)
+                    vus.add(pname)
                     out.append((pname, w, rd))
         out.sort(key=lambda x: x[0].lower())
         return out
