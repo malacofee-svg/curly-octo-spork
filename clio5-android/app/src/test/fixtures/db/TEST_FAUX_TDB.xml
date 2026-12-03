@@ -14,4 +14,5 @@
   <Request Name="Ecriture config 2101"><Sent><SentBytes>2E2101000000</SentBytes>
    <DataItem Name="Type ecran" FirstByte="4" BitOffset="2"/><DataItem Name="Option X" FirstByte="4" BitOffset="7"/><DataItem Name="Seuil" FirstByte="5"/></Sent></Request>
  </Requests>
+ <Devices><Device DTC="39425" Name="Capteur pluie"/></Devices>
 </ECU>

@@ -169,7 +169,10 @@ class BtElm(device: BluetoothDevice, private val log: (String) -> Unit) : Link {
 class FakeElm(private val log: (String) -> Unit) : Link {
     override val version = "SIMULATION"
     private val mem = HashMap<String, String>()
-    private var dtcs = mutableListOf("9A0113", "5C1612")
+    private val dtcsBy = hashMapOf(
+        "743" to mutableListOf("9A0113", "D10087"), "752" to mutableListOf("5C1612"), "745" to mutableListOf("912455"))
+    private var cur = ""
+    private val dtcs get() = dtcsBy.getOrPut(cur) { mutableListOf() }
     private val ident = mapOf(
         "22F1A0" to "04", "22F18A" to hex("SIMULATION"), "22F194" to hex("SOFT0001"), "22F195" to hex("V001"))
 
@@ -177,7 +180,7 @@ class FakeElm(private val log: (String) -> Unit) : Link {
 
     private fun hex(s: String) = s.toByteArray().joinToString("") { "%02X".format(it) }
     override fun close() {}
-    override fun setEcu(tx: String, rx: String, baudrate: Int) { log("[SIM] calculateur $tx/$rx") }
+    override fun setEcu(tx: String, rx: String, baudrate: Int) { cur = tx.uppercase(); log("[SIM] calculateur $tx/$rx") }
 
     override fun request(payload: String, timeoutMs: Long): String {
         val c = payload.replace(" ", "").uppercase()
@@ -195,8 +198,12 @@ class FakeElm(private val log: (String) -> Unit) : Link {
             c.startsWith("2E") -> { mem[c.substring(2, 6)] = c.substring(6); "6E" + c.substring(2, 6) }
             c.startsWith("21") -> { val l = c.substring(2, 4); "61$l" + mem.getOrPut("K$l") { "0011223344556677" } }
             c.startsWith("3B") -> { mem["K" + c.substring(2, 4)] = c.substring(4); "7B" + c.substring(2, 4) }
-            c.startsWith("19") -> "5902FF" + dtcs.joinToString("") { it + "09" }
-            c.startsWith("14") -> { dtcs.clear(); "54" }
+            c.startsWith("19") -> "5902FF" + dtcs.mapIndexed { i, d -> d + if (i == 0) "09" else "08" }.joinToString("")
+            c == "14FFFFFF" -> { dtcs.clear(); "54" }
+            c.startsWith("14") -> {
+                if (cur == "745") throw ElmError("Refus du calculateur : Requete hors plage (code 31)")
+                dtcs.remove(c.substring(2)); "54"
+            }
             else -> throw ElmError("Refus du calculateur : Service non supporte (code 11)")
         }
     }

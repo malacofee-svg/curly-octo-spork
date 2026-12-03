@@ -229,6 +229,21 @@ class Ecu private constructor(val filename: String) {
     var projects = listOf<String>()
     val data = HashMap<String, DData>()
     val requests = LinkedHashMap<String, Request>()
+    /** numero de defaut (4 hexa) -> nom du composant (liste 'Devices' du fichier) */
+    val dtcNames = HashMap<String, String>()
+
+    private fun addDtc(num: String?, nm: String?) {
+        if (num == null || nm.isNullOrBlank()) return
+        var v = num.trim()
+        val isHex = { x: String -> x.isNotEmpty() && x.all { it in "0123456789abcdefABCDEF" } }
+        val keys = when {
+            v.lowercase().startsWith("0x") -> { v = v.drop(2); if (isHex(v)) listOf("%04X".format(v.toLong(16))) else listOf() }
+            v.isNotEmpty() && v.all { it.isDigit() } -> listOf("%04X".format(v.toLong())) + (if (v.length <= 4) listOf("%04X".format(v.toLong(16))) else listOf())
+            isHex(v) -> listOf("%04X".format(v.toLong(16)))
+            else -> listOf()
+        }
+        for (k in keys) dtcNames.putIfAbsent(k.takeLast(4), nm.trim())
+    }
 
     private fun loadXml(bytes: ByteArray) {
         val f = DocumentBuilderFactory.newInstance()
@@ -262,6 +277,7 @@ class Ecu private constructor(val filename: String) {
             }
         }
         for (d in root.allNamed("Data")) if (d.getAttribute("Name").isNotEmpty()) DData.fromXml(d).let { data[it.name] = it }
+        for (dev in root.allNamed("Device")) addDtc(dev.getAttribute("DTC").ifEmpty { null }, dev.getAttribute("Name"))
     }
 
     private fun itemOf(e: Element) = Item(e.getAttribute("Name"), e.getAttribute("FirstByte").toIntOrNull() ?: 0,
@@ -284,6 +300,9 @@ class Ecu private constructor(val filename: String) {
             requests[r.name] = r
         }
         js.optJSONObject("data")?.let { m -> for (k in m.keys()) data[k] = DData.fromJson(k, m.getJSONObject(k)) }
+        js.optJSONArray("devices")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { o -> addDtc(if (o.has("dtc")) o.get("dtc").toString() else null, o.optString("name")) }
+        }
     }
 
     private fun itemJ(k: String, o: JSONObject) = Item(k, o.optInt("firstbyte"), o.optInt("bitoffset"), o.optString("endian"))

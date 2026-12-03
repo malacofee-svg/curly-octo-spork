@@ -47,6 +47,41 @@ class Diag(val link: Link, val backupDir: File, val log: (String) -> Unit) {
         return out
     }
 
+    /** Defauts d'un calculateur par son adresse : liste (code 3 octets hexa, octet d'etat hexa). */
+    fun readDtcsAddr(tx: String, rx: String): List<Pair<String, String>> {
+        link.setEcu(tx, rx)
+        var resp: String? = null
+        var last: ElmError? = null
+        for (cmd in listOf("1902FF", "190209", "19020F")) {
+            try { resp = link.request(cmd); break } catch (e: ElmError) { last = e }
+        }
+        val body = (resp ?: throw last!!).drop(6)
+        val out = ArrayList<Pair<String, String>>()
+        var i = 0
+        while (i + 8 <= body.length) { out.add(body.substring(i, i + 6) to body.substring(i + 6, i + 8)); i += 8 }
+        return out
+    }
+
+    private fun sessionAddr(tx: String, rx: String) {
+        link.setEcu(tx, rx)
+        for (s in listOf("10C0", "1003")) { try { link.request(s); return } catch (e: ElmError) {} }
+    }
+
+    /** Efface tous les defauts d'un calculateur. */
+    fun clearDtcsAddr(tx: String, rx: String, name: String = "$tx/$rx") {
+        sessionAddr(tx, rx)
+        try { link.request("14FFFFFF") } catch (e: ElmError) { link.setEcu(tx, rx); link.request("14FFFFFF") }
+        log("Defauts effaces sur $name")
+    }
+
+    /** Efface UN defaut (beaucoup de calculateurs Renault refusent : ils n'acceptent que 'tout'). */
+    fun clearDtcAddr(tx: String, rx: String, code6: String, name: String = tx) {
+        sessionAddr(tx, rx)
+        try { link.request("14$code6") }
+        catch (e: ElmError) { throw ElmError("$name refuse l'effacement d'un seul defaut (${e.message}). Utilise 'Effacer ce calculateur'.") }
+        log("Defaut $code6 efface sur $name")
+    }
+
     fun clearDtcs(ecu: Ecu) {
         openSession(ecu)
         try { link.request("14FFFFFF") } catch (e: ElmError) { select(ecu); link.request("14FFFFFF") }

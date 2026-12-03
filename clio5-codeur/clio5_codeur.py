@@ -16,6 +16,7 @@ from tkinter import ttk, filedialog, messagebox
 import diag as dg
 import scan as sc
 import assistant as asst
+import dtc
 from ddt import Ecu, index_database, short_name, describe_json
 from elm import Elm, FakeElm, ElmError, list_ports
 
@@ -44,6 +45,144 @@ def list_profiles():
 
 def profile_path(name):
     return os.path.join(PROFILES_DIR, name + '.json')
+
+
+class DtcWindow(tk.Toplevel):
+    """Fenetre des defauts : tous les calculateurs du scan, code, designation, type de panne, etat."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title('Defauts des calculateurs')
+        self.geometry('1100x560')
+        self.rows = []
+        self.info = ttk.Label(self, text='Lecture des defauts...', style='Head.TLabel')
+        self.info.pack(anchor='w', padx=8, pady=6)
+        tf = ttk.Frame(self)
+        tf.pack(fill='both', expand=True, padx=8)
+        cols = (('calc', 'Calculateur', 230), ('code', 'Code', 90), ('des', 'Designation', 360),
+                ('type', 'Type de panne', 260), ('etat', 'Etat', 90))
+        self.tree = ttk.Treeview(tf, columns=[c[0] for c in cols], show='headings', selectmode='extended')
+        for c, t, w in cols:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w)
+        sb = ttk.Scrollbar(tf, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        self.tree.tag_configure('PRESENT', foreground='#c00')
+        self.tree.tag_configure('memorise', foreground='#b60')
+        self.tree.tag_configure('en attente', foreground='#b60')
+        self.tree.tag_configure('OK', foreground='#070')
+        self.tree.tag_configure('?', foreground='#777')
+        bar = ttk.Frame(self, padding=8)
+        bar.pack(fill='x')
+        for txt, cmd in (('Relire', self.relire), ('Effacer la selection', self.effacer_selection),
+                         ('Effacer ce calculateur', self.effacer_calculateur), ('EFFACER TOUT', self.effacer_tout),
+                         ('Enregistrer le rapport', self.rapport), ('Fermer', self.destroy)):
+            ttk.Button(bar, text=txt, command=cmd).pack(side='left', padx=4)
+        ttk.Label(self, text="Rouge = present (le defaut est la maintenant, il revient apres effacement : chercher la "
+                             "cause).  Orange = memorise (s'est produit, n'est plus actif).  Ctrl + clic pour en choisir "
+                             "plusieurs.", wraplength=1050).pack(anchor='w', padx=8, pady=(0, 8))
+        self.relire()
+
+    def relire(self):
+        res = list(self.app.scan_res)
+        self.info.configure(text='Lecture des defauts de %d calculateur(s)...' % len(res))
+        self.app.run(lambda: self.app.read_all_dtcs(res), self._show)
+
+    def _show(self, rows):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self.rows = rows
+        self.tree.delete(*self.tree.get_children())
+        for i, r in enumerate(rows):
+            self.tree.insert('', 'end', iid=str(i), tags=(r['etat'],),
+                             values=(r['calc'], r['code'], r['des'], r['type'], r['etat']))
+        n = sum(1 for r in rows if r['code6'])
+        pres = sum(1 for r in rows if r['etat'] == 'PRESENT')
+        nc = len({r['scan']['tx'] for r in rows if r['code6']})
+        self.info.configure(text='%d defaut(s) sur %d calculateur(s)  -  %d present(s), %d memorise(s)'
+                                 % (n, nc, pres, n - pres))
+        self.app._fill_scan()
+
+    def _sel(self):
+        return [self.rows[int(i)] for i in self.tree.selection()]
+
+    def effacer_selection(self):
+        sel = [r for r in self._sel() if r['code6']]
+        if not sel:
+            messagebox.showinfo('Effacer', 'Selectionne un ou plusieurs defauts (Ctrl + clic).', parent=self)
+            return
+        if not messagebox.askyesno('Effacer', 'Effacer ces %d defaut(s) ?\n\n%s' % (len(sel), '\n'.join(
+                '%s  %s' % (r['code'], r['des'][:50]) for r in sel)), parent=self):
+            return
+
+        def job():
+            refus = []
+            for r in sel:
+                s = r['scan']
+                try:
+                    self.app.diag.clear_dtc_addr(s['tx'], s['rx'], r['code6'], r['calc'])
+                except ElmError as e:
+                    refus.append(str(e))
+            return refus
+
+        def done(refus):
+            if refus:
+                messagebox.showwarning('Effacer', '\n\n'.join(dict.fromkeys(refus)), parent=self)
+            self.relire()
+        self.app.run(job, done)
+
+    def effacer_calculateur(self):
+        sel = self._sel()
+        if not sel:
+            messagebox.showinfo('Effacer', 'Selectionne une ligne du calculateur a effacer.', parent=self)
+            return
+        calcs = list({r['scan']['tx']: r for r in sel}.values())
+        if not messagebox.askyesno('Effacer', 'Effacer TOUS les defauts de :\n  - %s ?' % '\n  - '.join(
+                r['calc'] for r in calcs), parent=self):
+            return
+        self.app.run(lambda: [self.app.diag.clear_dtcs_addr(r['scan']['tx'], r['scan']['rx'], r['calc'])
+                              for r in calcs], lambda x: self.relire())
+
+    def effacer_tout(self):
+        calcs = list({r['scan']['tx']: r for r in self.rows if r['code6']}.values())
+        if not calcs:
+            messagebox.showinfo('Effacer', 'Aucun defaut a effacer.', parent=self)
+            return
+        if not messagebox.askyesno('Effacer tout', 'Effacer les defauts de %d calculateur(s) ?\n\n'
+                                   'Moteur coupe, contact mis.' % len(calcs), parent=self):
+            return
+
+        def job():
+            for r in calcs:
+                try:
+                    self.app.diag.clear_dtcs_addr(r['scan']['tx'], r['scan']['rx'], r['calc'])
+                except ElmError as e:
+                    self.app.log('  %s : %s' % (r['calc'], e))
+        self.app.run(job, lambda x: self.relire())
+
+    def rapport(self):
+        import datetime
+        os.makedirs(dg.BACKUP_DIR, exist_ok=True)
+        veh = self.app.vehicle()[0] or 'vehicule'
+        p = filedialog.asksaveasfilename(parent=self, initialdir=dg.BACKUP_DIR, defaultextension='.txt',
+                                         initialfile='defauts_%s_%s.txt' % (veh.replace(' ', '_'),
+                                                                            datetime.datetime.now().strftime('%Y%m%d_%H%M')),
+                                         filetypes=[('Texte', '*.txt')])
+        if not p:
+            return
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write('Rapport de defauts - %s - %s\n%s\n\n' % (veh, datetime.datetime.now().strftime('%d/%m/%Y %H:%M'),
+                                                                self.info.cget('text')))
+            for r in self.rows:
+                f.write('%-34s %-10s %-9s %s%s\n' % (r['calc'], r['code'], r['etat'], r['des'],
+                                                     (' - ' + r['type']) if r['type'] else ''))
+        messagebox.showinfo('Rapport', 'Rapport enregistre :\n%s' % p, parent=self)
 
 
 def confirm_reset(names):
@@ -311,7 +450,7 @@ class App(tk.Tk):
         ttk.Button(row, text='SCANNER LES CALCULATEURS', style='Big.TButton', command=self.do_scan) \
             .pack(side='left')
         ttk.Button(row, text='Arreter', command=lambda: setattr(self, '_stop', True)).pack(side='left', padx=6)
-        ttk.Button(row, text='Lire les defauts de tous', command=self.scan_dtcs).pack(side='left', padx=6)
+        ttk.Button(row, text='Lire les defauts', command=self.scan_dtcs).pack(side='left', padx=6)
         ttk.Button(row, text='Charger le calculateur selectionne', command=self.scan_load).pack(side='left', padx=6)
         ttk.Button(row, text='RESET calculateur(s) selectionne(s)', command=self.scan_reset).pack(side='left', padx=6)
         self.only_proj = tk.BooleanVar(value=True)
@@ -414,25 +553,49 @@ class App(tk.Tk):
         self.run(job, lambda x: messagebox.showinfo('Reset', 'Reset envoye. Attends 10 a 20 s que les ecrans redemarrent.'))
 
     def scan_dtcs(self):
-        if not self.need_link() or not self.scan_res:
-            if self.diag is not None:
-                messagebox.showinfo('Scan', 'Fais d\'abord un scan.')
+        """Lit les defauts de tous les calculateurs du scan et ouvre la fenetre des defauts."""
+        if not self.need_link():
             return
+        if not self.scan_res:
+            messagebox.showinfo('Defauts', "Fais d'abord un scan : la lecture des defauts se fait sur "
+                                           "les calculateurs trouves.")
+            return
+        if getattr(self, 'dtc_win', None) is not None and self.dtc_win.winfo_exists():
+            self.dtc_win.lift()
+            self.dtc_win.relire()
+            return
+        self.dtc_win = DtcWindow(self)
 
-        def job():
-            for r in self.scan_res:
-                path = self.find_file(r['fichier']) if r['fichier'] else None
-                if not path:
-                    continue
+    def read_all_dtcs(self, rows_scan):
+        """(travail en arriere-plan) -> liste de lignes pour la fenetre des defauts."""
+        out = []
+        for r in rows_scan:
+            des = r.get('designation') or sc.designation(r['nom'], r['fichier'], r['tx'])
+            names = {}
+            path = self.find_file(r['fichier']) if r['fichier'] else None
+            if path:
                 try:
-                    d = self.diag.read_dtcs(Ecu(path))
-                    r['defauts'] = str(len(d))
-                    for txt, raw, etat, st in d:
-                        self.log('  %s : %s %s' % (r['nom'], txt, etat))
-                except ElmError as e:
-                    r['defauts'] = '?'
-                    self.log('  %s : %s' % (r['nom'], e))
-        self.run(job, lambda x: self._fill_scan())
+                    if path not in self.as_ecus:
+                        self.as_ecus[path] = Ecu(path)
+                    names = self.as_ecus[path].dtc_names
+                except Exception:  # noqa
+                    pass
+            base = {'scan': r, 'calc': '%s  (%s)' % (des, r['tx'])}
+            try:
+                lst = self.diag.read_dtcs_addr(r['tx'], r['rx'])
+            except ElmError as e:
+                r['defauts'] = '?'
+                out.append(dict(base, code6='', code='', des='Lecture impossible : %s' % e, type='', etat='?'))
+                continue
+            r['defauts'] = str(len(lst))
+            if not lst:
+                out.append(dict(base, code6='', code='', des='Aucun defaut', type='', etat='OK'))
+            for code6, st in lst:
+                row = dict(base, code6=code6, code=dtc.code_text(code6), des=dtc.designation(code6, names),
+                           type=dtc.type_panne(code6), etat=dtc.etat(st))
+                out.append(row)
+                self.log('  %s : %s %s - %s (%s)' % (des, row['code'], row['des'], row['type'], row['etat']))
+        return out
 
     # ================= onglet assistant de codage =================
     def _tab_assistant(self, nb):

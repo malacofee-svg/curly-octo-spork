@@ -28,6 +28,7 @@ class MoteurTest {
         assertEquals("Non", d.readParams(e, e.configParams())["Option X"])
         assertEquals(2, d.readDtcs(e).size); d.clearDtcs(e); assertEquals(0, d.readDtcs(e).size)
         assertEquals("B1A01-13", Diag.dtcText("9A0113"))
+        assertEquals("Capteur pluie", e.dtcNames["9A01"])
     }
 
     @Test fun accentsEtProjets() {
@@ -91,5 +92,22 @@ class MoteurTest {
         }
         try { Diag(refus, File("build/tmp/test_bk")) { logs.add(it) }.resetAddr("745", "765", "BCM"); fail() } catch (e: ElmError) { assertTrue(e.message!!.contains("refuse le reset")) }
         assertTrue(logs.any { it.startsWith("Reset envoye a TDB (1101)") })
+    }
+
+    @Test fun defautsParAdresse() {
+        val link = FakeElm { println(it) }
+        val d = Diag(link, File("build/tmp/test_bk")) { println(it) }
+        val l = d.readDtcsAddr("743", "763")
+        assertEquals(listOf("9A0113" to "09", "D10087" to "08"), l)
+        assertEquals("PRESENT", DtcInfo.etat("09")); assertEquals("memorise", DtcInfo.etat("08"))
+        assertEquals("U1100-87", DtcInfo.codeText("D10087"))
+        assertEquals("message absent (calculateur muet sur le reseau)", DtcInfo.typePanne("D10087"))
+        assertEquals("Capteur pluie", DtcInfo.designation("9A0113", mapOf("9A01" to "Capteur pluie")))
+        assertTrue(DtcInfo.designation("9A0113", null).contains("carrosserie"))
+        d.clearDtcAddr("743", "763", "9A0113")
+        assertEquals(listOf("D10087" to "09"), d.readDtcsAddr("743", "763"))
+        try { d.clearDtcAddr("745", "765", "912455"); fail() } catch (e: ElmError) { assertTrue(e.message!!.contains("Effacer ce calculateur")) }
+        d.clearDtcsAddr("745", "765"); assertEquals(0, d.readDtcsAddr("745", "765").size)
+        assertEquals(1, d.readDtcsAddr("752", "772").size)
     }
 }

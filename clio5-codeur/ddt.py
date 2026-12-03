@@ -426,6 +426,7 @@ class Ecu:
         self.data = {}
         self.requests = {}
         self.projects = []
+        self.dtc_names = {}  # numero de defaut (4 hexa) -> nom du composant (liste 'Devices' du fichier)
         try:
             if ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json') \
                     and isinstance(read_json_obj(path), str):
@@ -474,6 +475,8 @@ class Ecu:
             if d.get('Name'):
                 dd = Data.from_xml(d)
                 self.data[dd.name] = dd
+        for dev in _find_all(root, 'Device'):
+            self._add_dtc(dev.get('DTC'), dev.get('Name'))
 
     def _load_json(self, path):
         js = read_json_obj(path)
@@ -492,6 +495,26 @@ class Ecu:
             self.requests[r.name] = r
         for k, v in js.get('data', {}).items():
             self.data[k] = Data.from_dict(k, v)
+        for dev in js.get('devices', []) or []:
+            if isinstance(dev, dict):
+                self._add_dtc(dev.get('dtc'), dev.get('name'))
+
+    def _add_dtc(self, num, name):
+        """Le numero est en decimal (DDT2000) ou en hexa : on garde les deux lectures possibles."""
+        if num is None or not name:
+            return
+        v = str(num).strip()
+        if v.lower().startswith('0x'):
+            v = v[2:]
+            keys = ['%04X' % int(v, 16)] if all(c in '0123456789abcdefABCDEF' for c in v) and v else []
+        elif v.isdigit():
+            keys = ['%04X' % int(v)] + (['%04X' % int(v, 16)] if len(v) <= 4 else [])
+        elif v and all(c in '0123456789abcdefABCDEF' for c in v):
+            keys = ['%04X' % int(v, 16)]
+        else:
+            keys = []
+        for k in keys:
+            self.dtc_names.setdefault(k[-4:], name.strip())
 
     # ---------- parametres de configuration ----------
     def config_params(self):

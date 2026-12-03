@@ -330,7 +330,7 @@ class MainActivity : Activity() {
         val only = CheckBox(this).apply { text = "Seulement le projet du vehicule (${profiles.projet(curProfile()).ifEmpty { "aucun code" }})"; isChecked = prefs.getBoolean("only_proj", true)
             setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean("only_proj", b).apply() } }
         v.addView(btn("SCANNER LES CALCULATEURS", true) { doScan() })
-        v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Defauts de tous") { scanDtcs() },
+        v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Lire les defauts") { scanDtcs() },
             btn("RESET calculateurs...") { scanReset() }.apply { paint(this, C.ROUGE); setTextColor(Color.WHITE) }))
         v.addView(only)
         v.addView(label("Vert = version exacte, orange = proche, rouge = meme adresse seulement. Touche une ligne pour charger le calculateur.", 12f))
@@ -363,17 +363,110 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun scanDtcs() {
-        if (!needLink() || scanRes.isEmpty()) { if (diag != null) msg("Scan", "Fais d'abord un scan."); return }
-        run({
-            for (r in scanRes) {
-                val e = base.find(r.file) ?: continue
-                try {
-                    val d = diag!!.readDtcs(base.loadEcu(e)); r.dtcs = d.size.toString()
-                    d.forEach { log("  ${r.name} : ${it.text} ${if (it.present) "PRESENT" else "memorise"}") }
-                } catch (x: Exception) { r.dtcs = "?"; log("  ${r.name} : ${x.message}") }
+    // ======================= fenetre des defauts =======================
+    private class DtcRow(val scan: ScanResult, val calc: String, val code6: String?, val code: String,
+                         val des: String, val type: String, val etat: String)
+    private var dtcRows: List<DtcRow> = listOf()
+    private var dtcDialog: AlertDialog? = null
+    private val dtcNamesCache = HashMap<String, Map<String, String>>()
+
+    /** Lit les defauts de tous les calculateurs du scan (fil de travail). */
+    private fun readAllDtcs(): List<DtcRow> {
+        val out = ArrayList<DtcRow>()
+        for (r in scanRes) {
+            val calc = "${Assistant.designation(r.name, r.file, r.tx)} (${r.tx})"
+            try {
+                val d = diag!!.readDtcsAddr(r.tx, r.rx)
+                r.dtcs = d.size.toString()
+                if (d.isEmpty()) { out.add(DtcRow(r, calc, null, "-", "Aucun defaut", "", "OK")); continue }
+                val names = dtcNamesCache.getOrPut(r.file) {
+                    runCatching { base.find(r.file)?.let { base.loadEcu(it).dtcNames } }.getOrNull() ?: mapOf()
+                }
+                for ((c6, st) in d) {
+                    val row = DtcRow(r, calc, c6, DtcInfo.codeText(c6), DtcInfo.designation(c6, names), DtcInfo.typePanne(c6), DtcInfo.etat(st))
+                    out.add(row); log("  ${r.name} : ${row.code} ${row.des} - ${row.type} [${row.etat}]")
+                }
+            } catch (x: Exception) {
+                r.dtcs = "?"; out.add(DtcRow(r, calc, null, "?", "Lecture impossible : ${x.message}", "", "?"))
             }
-        }) { show("Scan") }
+        }
+        return out
+    }
+
+    private fun scanDtcs() {
+        if (!needLink()) return
+        if (scanRes.isEmpty()) { msg("Defauts", "Fais d'abord un scan."); return }
+        log("Lecture des defauts de ${scanRes.size} calculateurs...")
+        run({ readAllDtcs() }) { rows -> dtcRows = rows; showDtcWindow() }
+    }
+
+    private fun showDtcWindow() {
+        val sel = HashSet<Int>()
+        val nb = dtcRows.count { it.code6 != null }
+        val pres = dtcRows.count { it.etat == "PRESENT" }
+        val nbCalc = dtcRows.filter { it.code6 != null }.map { it.scan.tx }.toSet().size
+        val box = vbox(8)
+        box.addView(label("$nb defaut(s) sur $nbCalc calculateur(s) - $pres present(s), ${nb - pres} memorise(s)/en attente", 14f, true))
+        box.addView(label("Touche une ligne pour la cocher (plusieurs possibles).", 12f, color = C.GRIS))
+        val lv = ListView(this)
+        lv.adapter = object : BaseAdapter() {
+            override fun getCount() = dtcRows.size
+            override fun getItem(p: Int) = dtcRows[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, cv: View?, parent: ViewGroup?): View {
+                val r = dtcRows[p]
+                val tv = (cv as? TextView) ?: TextView(this@MainActivity).apply { textSize = 13f; setPadding(dp(8), dp(8), dp(8), dp(8)) }
+                tv.text = if (r.code6 == null) "${r.calc}\n   ${r.des}"
+                    else "${if (p in sel) "[X] " else "[  ] "}${r.calc}\n${r.code}  ${r.des}\n   ${r.type}  -  ${r.etat}"
+                tv.setTextColor(when (r.etat) { "PRESENT" -> Color.parseColor("#FF6E6E"); "OK" -> Color.parseColor("#81C784"); "?" -> C.GRIS; else -> Color.parseColor("#FFB74D") })
+                tv.setBackgroundColor(if (p in sel) Color.parseColor("#37474F") else Color.TRANSPARENT)
+                return tv
+            }
+        }
+        lv.setOnItemClickListener { _, _, pos, _ ->
+            if (dtcRows[pos].code6 != null) { if (!sel.remove(pos)) sel.add(pos); (lv.adapter as BaseAdapter).notifyDataSetChanged() }
+        }
+        val reread = { dtcDialog?.dismiss(); scanDtcs() }
+        val clearSel = btn("Effacer la selection") {
+            val rows = sel.sorted().map { dtcRows[it] }
+            if (rows.isEmpty()) { msg("Effacer", "Coche d'abord un ou plusieurs defauts."); return@btn }
+            confirm("Effacer", "Effacer ${rows.size} defaut(s) un par un ?\n\nBeaucoup de calculateurs Renault refusent l'effacement d'un seul defaut : dans ce cas utilise 'Effacer ce calculateur'.") {
+                run({
+                    val err = ArrayList<String>()
+                    for (r in rows) try { diag!!.clearDtcAddr(r.scan.tx, r.scan.rx, r.code6!!, r.scan.name) } catch (e: Exception) { err.add("${r.code} : ${e.message}") }
+                    err
+                }) { err -> if (err.isNotEmpty()) msg("Refuse", err.joinToString("\n\n")); reread() }
+            }
+        }
+        val clearCalc = btn("Effacer ce calculateur") {
+            val calcs = (if (sel.isNotEmpty()) sel.map { dtcRows[it].scan } else dtcRows.filter { it.code6 != null }.map { it.scan }).distinctBy { it.tx }
+            if (calcs.isEmpty()) { msg("Effacer", "Aucun defaut a effacer."); return@btn }
+            val names = calcs.map { "${Assistant.designation(it.name, it.file, it.tx)} (${it.tx})" }.toTypedArray()
+            val pick = BooleanArray(names.size) { sel.isNotEmpty() }
+            AlertDialog.Builder(this).setTitle("Effacer tous les defauts de :").setMultiChoiceItems(names, pick) { _, i, c -> pick[i] = c }
+                .setPositiveButton("Effacer") { _, _ ->
+                    val todo = calcs.filterIndexed { i, _ -> pick[i] }
+                    if (todo.isNotEmpty()) run({ for (c in todo) try { diag!!.clearDtcsAddr(c.tx, c.rx, c.name) } catch (e: Exception) { log("  ${c.name} : ${e.message}") } }) { reread() }
+                }.setNegativeButton("Annuler", null).show()
+        }
+        val clearAll = btn("EFFACER TOUT") {
+            confirm("Effacer tout", "Effacer les defauts de TOUS les calculateurs du scan (${scanRes.size}) ?\nMoteur tournant coupe, contact mis.") {
+                run({ for (c in scanRes) try { diag!!.clearDtcsAddr(c.tx, c.rx, c.name) } catch (e: Exception) { log("  ${c.name} : ${e.message}") } }) { reread() }
+            }
+        }.apply { paint(this, C.ROUGE); setTextColor(Color.WHITE) }
+        val report = btn("Rapport") {
+            runCatching {
+                backupDir.mkdirs()
+                val f = File(backupDir, "defauts_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date())}.txt")
+                f.writeText(dtcRows.joinToString("\n") { "${it.calc} | ${it.code} | ${it.des} | ${it.type} | ${it.etat}" } + "\n")
+                msg("Rapport", "Enregistre :\n${f.absolutePath}")
+            }.onFailure { msg("Rapport", "Impossible : ${it.message}") }
+        }
+        box.addView(scrollRow(btn("Relire") { reread() }, clearSel, clearCalc, clearAll, report))
+        box.addView(lv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(420)))
+        dtcDialog?.dismiss()
+        dtcDialog = AlertDialog.Builder(this).setTitle("Defauts").setView(box).setPositiveButton("Fermer", null)
+            .setOnDismissListener { show("Scan") }.show()
     }
 
     private fun loadEcu(file: String, after: () -> Unit = {}) {

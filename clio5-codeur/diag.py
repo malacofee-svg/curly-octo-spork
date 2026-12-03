@@ -42,6 +42,50 @@ class Diag:
         raise ElmError("Impossible d'ouvrir une session de diagnostic etendue")
 
     # ---------- defauts ----------
+    def read_dtcs_addr(self, tx, rx):
+        """Defauts d'un calculateur par son adresse : [(code 3 octets hexa, octet d'etat hexa)]."""
+        self.link.set_ecu(tx, rx)
+        resp, last = None, None
+        for cmd in ('1902FF', '190209', '19020F'):
+            try:
+                resp = self.link.request(cmd)
+                break
+            except ElmError as e:
+                last = e
+        if resp is None:
+            raise last
+        body = resp[6:]
+        return [(body[i:i + 6], body[i + 6:i + 8]) for i in range(0, len(body) - 7, 8)]
+
+    def _session_addr(self, tx, rx):
+        self.link.set_ecu(tx, rx)
+        for s in ('10C0', '1003'):
+            try:
+                self.link.request(s)
+                return
+            except ElmError:
+                pass
+
+    def clear_dtcs_addr(self, tx, rx, name=''):
+        """Efface tous les defauts d'un calculateur."""
+        self._session_addr(tx, rx)
+        try:
+            self.link.request('14FFFFFF')
+        except ElmError:
+            self.link.set_ecu(tx, rx)
+            self.link.request('14FFFFFF')
+        self.log("Defauts effaces sur %s" % (name or '%s/%s' % (tx, rx)))
+
+    def clear_dtc_addr(self, tx, rx, code6, name=''):
+        """Efface UN defaut (beaucoup de calculateurs Renault refusent : ils n'acceptent que 'tout')."""
+        self._session_addr(tx, rx)
+        try:
+            self.link.request('14' + code6)
+        except ElmError as e:
+            raise ElmError("%s refuse l'effacement d'un seul defaut (%s). Utilise 'Effacer ce calculateur'."
+                           % (name or tx, e))
+        self.log("Defaut %s efface sur %s" % (code6, name or tx))
+
     def read_dtcs(self, ecu):
         self.select(ecu)
         resp = None
@@ -50,7 +94,7 @@ class Diag:
                 resp = self.link.request(cmd)
                 break
             except ElmError as e:
-                last = e
+                last = e  # noqa
         if resp is None:
             raise last
         body = resp[6:]

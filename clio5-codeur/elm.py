@@ -230,13 +230,16 @@ class FakeElm:
         self.log = log
         self.mem = {}
         self.version = 'SIMULATION'
-        self.dtcs = ['9A0113', '5C1612']
+        # defauts simules par adresse (le BCM 745 refuse l'effacement d'un seul defaut, comme beaucoup de Renault)
+        self.dtcs_par_adr = {'743': ['9A0113', 'D10087'], '752': ['5C1612'], '745': ['912455']}
+        self.cur = ''
         log("Mode SIMULATION : aucune trame n'est envoyee a la voiture.")
 
     def close(self):
         pass
 
     def set_ecu(self, tx, rx, baudrate=500000):
+        self.cur = tx
         self.log("[SIM] calculateur %s/%s" % (tx, rx))
 
     def scan_mode(self, on):
@@ -270,8 +273,14 @@ class FakeElm:
             self.mem['K' + c[2:4]] = c[4:]
             return '7B' + c[2:4]
         if c.startswith('19'):
-            return '5902FF' + ''.join(d + '09' for d in self.dtcs)
+            return '5902FF' + ''.join(d + ('09' if i == 0 else '08') for i, d in enumerate(self.dtcs_par_adr.get(self.cur, [])))
         if c.startswith('14'):
-            self.dtcs = []
+            lst = self.dtcs_par_adr.get(self.cur, [])
+            if c[2:] == 'FFFFFF':
+                lst.clear()
+            elif self.cur == '745':
+                raise ElmError('Refus du calculateur : Valeur hors limites (code 31)')
+            elif c[2:] in lst:
+                lst.remove(c[2:])
             return '54'
         raise ElmError("Refus du calculateur : Service non supporte (code 11)")
