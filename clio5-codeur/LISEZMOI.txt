@@ -13,7 +13,11 @@ AVANT DE CODER
 UTILISATION
 1. Onglet "Connexion" : choisir le port COM, cliquer Connecter.
    Choisir le dossier de la base calculateurs (le dossier des fichiers .xml de ta base
-   PyRen / DDT2000, souvent "ecus" ou "ddtecus"). Si ta base est un ecu.zip, dezippe-le d'abord.
+   PyRen / DDT2000, souvent "ecus" ou "ddtecus"). Les archives .zip et les "packs" .json
+   (un seul gros fichier qui contient tous les calculateurs, comme celui de PyRen3) sont lus
+   directement : choisis simplement le dossier qui les contient.
+   Bouton "Analyser un fichier..." : affiche la structure d'un pack .json dans le journal
+   (a envoyer si le pack n'est pas reconnu).
 1b. Onglet "Scan" : SCANNER LES CALCULATEURS. Le logiciel interroge toutes les adresses
    connues de ta base, lit l'identification (fournisseur, logiciel, version) et retrouve le
    bon fichier. Vert = version exacte, orange = proche, rouge = meme adresse seulement.

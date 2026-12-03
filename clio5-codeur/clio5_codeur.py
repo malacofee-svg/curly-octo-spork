@@ -14,7 +14,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import diag as dg
 import scan as sc
-from ddt import Ecu, index_database
+from ddt import Ecu, index_database, short_name, describe_json
 from elm import Elm, FakeElm, ElmError, list_ports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -201,6 +201,7 @@ class App(tk.Tk):
         self.base_lbl = ttk.Label(f, text=self.settings.get('base', 'aucun dossier choisi'))
         self.base_lbl.grid(row=7, column=0, columnspan=2, sticky='w', pady=4)
         ttk.Button(f, text='Choisir le dossier...', command=self.choose_base).grid(row=7, column=2)
+        ttk.Button(f, text='Analyser un fichier...', command=self.analyse_file).grid(row=7, column=3, padx=4)
 
         ttk.Label(f, foreground='#555', justify='left', text=(
             "Conseils :\n"
@@ -235,6 +236,14 @@ class App(tk.Tk):
             self.settings['base'] = d
             self._save_settings()
             self._index(d)
+
+    def analyse_file(self):
+        p = filedialog.askopenfilename(title='Fichier a analyser (pack .json)',
+                                       filetypes=[('JSON', '*.json'), ('Tous', '*.*')])
+        if not p:
+            return
+        self.log('Analyse de %s (%d Ko)...' % (p, os.path.getsize(p) // 1024))
+        self.run(lambda: describe_json(p), lambda txt: [self.log(l) for l in txt.split('\n')])
 
     def _index(self, d):
         self.base_lbl.configure(text=d)
@@ -403,9 +412,9 @@ class App(tk.Tk):
     def filter_files(self):
         s = self.search.get() if hasattr(self, 'search') else ''
         self.files_lb.delete(0, 'end')
-        self._shown = [p for p in self.db_files if matches(os.path.basename(p), s)][:3000]
+        self._shown = [p for p in self.db_files if matches(short_name(p), s)][:3000]
         for p in self._shown:
-            self.files_lb.insert('end', os.path.basename(p))
+            self.files_lb.insert('end', short_name(p))
 
     def load_ecu(self):
         sel = self.files_lb.curselection()
@@ -427,7 +436,7 @@ class App(tk.Tk):
 
     def find_file(self, name):
         for p in self.db_files:
-            if os.path.basename(p).lower() == name.lower():
+            if short_name(p).lower() == name.lower():
                 return p
         return None
 

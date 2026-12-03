@@ -8,6 +8,7 @@ DDT4All (GPL-3, https://github.com/cedricp/ddt4all).
 import json
 import math
 import os
+import re
 import string
 import xml.etree.ElementTree as ET
 import zipfile
@@ -24,6 +25,106 @@ def _zip(zpath):
     return z
 
 
+_packs = {}
+
+
+def short_name(path):
+    """Nom court d'un calculateur (sans le dossier, ni l'archive / le pack qui le contient)."""
+    if ZIPSEP in path:
+        path = path.split(ZIPSEP, 1)[1]
+    return path.replace('\\', '/').rsplit('/', 1)[-1]
+
+
+def _is_ecu_dict(o):
+    return isinstance(o, dict) and 'requests' in o and ('data' in o or 'obd' in o)
+
+
+def _as_obj(v):
+    if isinstance(v, str) and v[:1] in '{[':
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
+def _find_ecus(obj, prefix='', depth=0, out=None):
+    """Cherche les calculateurs dans un pack JSON (dictionnaire ou liste, jusqu'a 3 niveaux)."""
+    out = {} if out is None else out
+    obj = _as_obj(obj)
+    if isinstance(obj, str) and obj.lstrip()[:1] == '<' and '<Request' in obj:  # XML DDT range dans le pack
+        name = prefix or 'ECU'
+        while name in out:
+            name += '_'
+        out[name] = obj
+        return out
+    if _is_ecu_dict(obj):
+        name = prefix or obj.get('ecuname') or 'ECU'
+        while name in out:
+            name += '_'
+        out[name] = obj
+        return out
+    if depth >= 3:
+        return out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _find_ecus(v, str(k), depth + 1, out)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            v = _as_obj(v)
+            nm = (v.get('ecuname') or v.get('name') or v.get('filename')) if isinstance(v, dict) else None
+            _find_ecus(v, str(nm or '%s_%d' % (prefix or 'ECU', i)), depth + 1, out)
+    return out
+
+
+def load_pack(path):
+    """Ouvre un pack JSON contenant plusieurs calculateurs. Retourne {nom: dict calculateur}."""
+    if path not in _packs:
+        with open(path, 'rb') as f:
+            js = json.loads(f.read().decode('utf-8', 'ignore'))
+        _packs[path] = {} if _is_ecu_dict(js) else _find_ecus(js)
+    return _packs[path]
+
+
+def read_json_obj(path):
+    """Contenu JSON d'un calculateur : fichier seul, fichier dans un zip, ou entree d'un pack."""
+    if ZIPSEP in path:
+        base, member = path.split(ZIPSEP, 1)
+        if base.lower().endswith('.json'):
+            return load_pack(base)[member]
+    return json.loads(read_bytes(path).decode('utf-8', 'ignore'))
+
+
+def describe_json(path, maxlines=40):
+    """Resume la structure d'un fichier JSON (pour diagnostiquer un format inconnu)."""
+    with open(path, 'rb') as f:
+        js = json.loads(f.read().decode('utf-8', 'ignore'))
+    lines = []
+
+    def walk(o, ind, depth):
+        if len(lines) >= maxlines:
+            return
+        o2 = _as_obj(o)
+        if isinstance(o2, dict):
+            keys = list(o2.keys())
+            lines.append('%sdict (%d cles) : %s' % (ind, len(keys), ', '.join(map(str, keys[:12]))
+                                                   + (' ...' if len(keys) > 12 else '')))
+            if depth < 3:
+                for k in keys[:3]:
+                    lines.append('%s[%s] :' % (ind, k))
+                    walk(o2[k], ind + '   ', depth + 1)
+        elif isinstance(o2, list):
+            lines.append('%sliste (%d elements)' % (ind, len(o2)))
+            if o2 and depth < 3:
+                walk(o2[0], ind + '   ', depth + 1)
+        else:
+            lines.append('%s%s : %s' % (ind, type(o2).__name__, str(o2)[:60]))
+    walk(js, '', 0)
+    found = {} if _is_ecu_dict(js) else _find_ecus(js)
+    lines.append('-> %s' % ('UN calculateur' if _is_ecu_dict(js) else '%d calculateur(s) reconnu(s) dans ce pack' % len(found)))
+    return '\n'.join(lines)
+
+
 def read_bytes(path, limit=None):
     """Lit un fichier normal ou un fichier dans un .zip."""
     if ZIPSEP in path:
@@ -37,6 +138,8 @@ def read_bytes(path, limit=None):
 def file_size(path):
     if ZIPSEP in path:
         zp, member = path.split(ZIPSEP, 1)
+        if zp.lower().endswith('.json'):
+            return os.path.getsize(zp)
         return _zip(zp).getinfo(member).file_size
     return os.path.getsize(path)
 
@@ -313,7 +416,7 @@ class Ecu:
 
     def __init__(self, path):
         self.path = path
-        self.filename = os.path.basename(path)
+        self.filename = short_name(path)
         self.name = ''
         self.protocol = ''
         self.tx = ''
@@ -323,7 +426,10 @@ class Ecu:
         self.data = {}
         self.requests = {}
         try:
-            if path.lower().endswith('.json'):
+            if ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json') \
+                    and isinstance(read_json_obj(path), str):
+                self._load_xml(path)
+            elif path.lower().endswith('.json') or (ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json')):
                 self._load_json(path)
             else:
                 self._load_xml(path)
@@ -335,7 +441,10 @@ class Ecu:
                              "(souvent 'ecus') ou l'archive .zip de la base." % self.filename)
 
     def _load_xml(self, path):
-        root = ET.fromstring(read_bytes(path))
+        if ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json'):
+            root = ET.fromstring(re.sub(r'^\s*<\?xml[^>]*\?>', '', read_json_obj(path)))
+        else:
+            root = ET.fromstring(read_bytes(path))
         target = _first(root, 'Target')
         if target is not None:
             self.name = target.get('Name', '')
@@ -363,7 +472,7 @@ class Ecu:
                 self.data[dd.name] = dd
 
     def _load_json(self, path):
-        js = json.loads(read_bytes(path).decode('utf-8', 'ignore'))
+        js = read_json_obj(path)
         if not isinstance(js, dict):
             raise ValueError('JSON non reconnu')
         obd = js.get('obd', {})
@@ -466,6 +575,15 @@ def index_database(folder):
                 except (zipfile.BadZipFile, OSError):
                     pass
             elif _is_candidate(f):
+                if f.lower().endswith('.json') and os.path.getsize(full) > 200000:
+                    # gros JSON : peut-etre un pack de plusieurs calculateurs
+                    try:
+                        pack = load_pack(full)
+                    except (ValueError, OSError, MemoryError):
+                        pack = {}
+                    if pack:
+                        out.extend(full + ZIPSEP + k for k in pack)
+                        continue
                 out.append(full)
-    out.sort(key=lambda p: os.path.basename(p).lower())
+    out.sort(key=lambda p: short_name(p).lower())
     return out

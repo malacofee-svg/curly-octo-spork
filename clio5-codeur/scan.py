@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-from ddt import read_bytes, file_size
+from ddt import read_bytes, file_size, read_json_obj, short_name, ZIPSEP
 from elm import ElmError
 
 RE_TARGET = re.compile(r'<Target[^>]*\bName="([^"]*)"')
@@ -21,8 +21,10 @@ RE_ATTR = re.compile(r'(\w+)="([^"]*)"')
 def _ident_file(path):
     """Lit rapidement le debut d'un fichier calculateur (nom, adresses CAN, identifiants)."""
     try:
-        if path.lower().endswith('.json'):
-            js = json.loads(read_bytes(path).decode('utf-8', 'ignore'))
+        if path.lower().endswith('.json') or (ZIPSEP in path and path.split(ZIPSEP)[0].lower().endswith('.json')):
+            js = read_json_obj(path)
+            if isinstance(js, str):  # XML range dans un pack JSON
+                return _ident_xml(js[:300000])
             obd = js.get('obd', {})
             if obd.get('protocol') != 'CAN':
                 return None
@@ -31,7 +33,13 @@ def _ident_file(path):
                    for a in js.get('autoidents', [])]
             return {'name': js.get('ecuname', ''), 'tx': str(obd.get('send_id', '')).upper(),
                     'rx': str(obd.get('recv_id', '')).upper(), 'ids': ids}
-        head = read_bytes(path, 300000).decode('latin-1', 'ignore')
+        return _ident_xml(read_bytes(path, 300000).decode('latin-1', 'ignore'))
+    except Exception:
+        return None
+
+
+def _ident_xml(head):
+    try:
         s, r = RE_SEND.search(head), RE_RECV.search(head)
         if not s or not r:
             return None
@@ -58,7 +66,7 @@ def build_index(files, cache_path, log=print):
             cache = {}
     out, todo = {}, []
     for p in files:
-        key = os.path.basename(p)
+        key = short_name(p)
         c = cache.get(key)
         if c and c.get('size') == file_size(p):
             out[p] = c
@@ -75,7 +83,7 @@ def build_index(files, cache_path, log=print):
     if todo:
         try:
             with open(cache_path, 'w', encoding='utf-8') as f:
-                json.dump({os.path.basename(k): v for k, v in out.items()}, f)
+                json.dump({short_name(k): v for k, v in out.items()}, f)
         except Exception:
             pass
     return out
@@ -196,10 +204,10 @@ def scan(link, index, log=print, stop=lambda: False):
         if ident is None:
             continue
         level, files = match_files(index, tx, ident)
-        best = os.path.basename(files[0]) if files else ''
+        best = short_name(files[0]) if files else ''
         found.append({'tx': tx, 'rx': rx, 'nom': name, 'diag': ident[0], 'fournisseur': ident[1],
                       'logiciel': ident[2], 'version': ident[3], 'correspondance': level,
-                      'fichier': best, 'fichiers': [os.path.basename(f) for f in files[:30]]})
+                      'fichier': best, 'fichiers': [short_name(f) for f in files[:30]]})
         log("  TROUVE %s (%s/%s) %s %s %s -> %s [%s]"
             % (name, tx, rx, ident[1], ident[2], ident[3], best or 'aucun fichier', level))
     log("Scan termine : %d calculateur(s) trouve(s)" % len(found))
