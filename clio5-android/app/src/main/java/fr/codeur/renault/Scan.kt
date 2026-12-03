@@ -99,8 +99,11 @@ object Scanner {
     private fun addresses(index: Map<String, Info?>): List<Triple<String, String, String>> {
         val names = LinkedHashMap<Pair<String, String>, MutableList<String>>()
         for (i in index.values) if (i != null && i.tx.trim('0').isNotEmpty() && i.rx.isNotEmpty()) names.getOrPut(i.tx to i.rx) { mutableListOf() }.add(i.name)
-        return names.map { (k, v) -> Triple(k.first, k.second, v.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "") }
-            .sortedWith(compareBy({ it.first.length }, { it.first }))
+        val out = names.map { (k, v) -> Triple(k.first, k.second, v.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "") }.toMutableList()
+        // calculateurs connus mais souvent absents des fichiers de la base (releve Clio5 / Sandero3 CMF-B)
+        for ((t, r, nm) in listOf(Triple("74E", "76E", "Aide au stationnement / parking sonar")))
+            if (out.none { it.first == t && it.second == r }) out.add(Triple(t, r, nm))
+        return out.sortedWith(compareBy({ it.first.length }, { it.first }))
     }
 
     private fun ascii(h: String): String = runCatching {

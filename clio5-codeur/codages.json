@@ -304,6 +304,7 @@
     "7CA": "Telematique / eCall (TCU)",
     "760": "ABS / ESP (freinage)",
     "76E": "Aide au parking (radars)",
-    "734": "Aide au parking (radars)"
+    "734": "Aide au parking (radars)",
+    "74E": "Aide au stationnement / parking sonar"
   }
 }

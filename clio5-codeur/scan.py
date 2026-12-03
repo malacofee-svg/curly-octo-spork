@@ -130,6 +130,14 @@ def designation(name, fichier='', tx=''):
     return _DESIG[1].get((tx or '').upper(), '?')
 
 
+# Adresses de calculateurs connus mais souvent absents des fichiers de la base.
+# Elles sont quand meme interrogees au scan (sinon le calculateur n'apparait jamais).
+# Releve sur Clio5 / Sandero3 (plateforme CMF-B).
+ADRESSES_CONNUES = [
+    ("74E", "76E", "Aide au stationnement / parking sonar"),
+]
+
+
 def addresses(index):
     """Adresses CAN distinctes de la base -> nom de calculateur le plus frequent."""
     names = {}
@@ -140,6 +148,10 @@ def addresses(index):
     for k, v in names.items():
         best = max(set(v), key=v.count) if v else ''
         out.append((k[0], k[1], best))
+    connues = {(t, r) for t, r, _ in out}
+    for t, r, nm in ADRESSES_CONNUES:
+        if (t, r) not in connues:
+            out.append((t, r, nm))
     out.sort(key=lambda x: (len(x[0]), x[0]))
     return out
 

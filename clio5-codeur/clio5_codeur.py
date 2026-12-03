@@ -235,6 +235,7 @@ class App(tk.Tk):
         self._tab_calculateur(nb)
         self._tab_config(nb)
         self._tab_boutons(nb)
+        self._tab_expert(nb)
 
         logf = ttk.LabelFrame(self, text='Journal', padding=4)
         logf.pack(fill='both', padx=6, pady=(0, 6))
@@ -1056,6 +1057,119 @@ class App(tk.Tk):
         self.btn_frame = ttk.Frame(f)
         self.btn_frame.pack(fill='both', expand=True, pady=8)
         self.fill_buttons()
+
+    # ================= onglet expert (UDS brut) =================
+    def _tab_expert(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='7. Expert (UDS)')
+        ttk.Label(f, style='Head.TLabel', foreground='#900',
+                  text="Commandes UDS directes par adresse - pour les calculateurs absents de la base "
+                       "(ex : aide au stationnement 74E/76E).").pack(fill='x')
+        ttk.Label(f, foreground='#555', justify='left',
+                  text="A reserver a ceux qui savent lire une trame. Les ecritures (service 2E) changent la config du "
+                       "calculateur : une lecture du meme DID est faite et journalisee avant chaque ecriture.\n"
+                       "Rappel : si tu passes par la prise OBD, le gateway peut bloquer l'ecriture (reponse vide). "
+                       "Branche-toi en direct sur le bus du calculateur pour ecrire.").pack(fill='x', pady=(2, 8))
+
+        row = ttk.Frame(f)
+        row.pack(fill='x', pady=2)
+        ttk.Label(row, text='Adresse   TX :').pack(side='left')
+        self.xp_tx = tk.StringVar(value='74E')
+        ttk.Entry(row, textvariable=self.xp_tx, width=6).pack(side='left', padx=(2, 8))
+        ttk.Label(row, text='RX :').pack(side='left')
+        self.xp_rx = tk.StringVar(value='76E')
+        ttk.Entry(row, textvariable=self.xp_rx, width=6).pack(side='left', padx=2)
+        self.xp_sess = tk.BooleanVar(value=True)
+        ttk.Checkbutton(row, text='Ouvrir une session etendue (10C0/1003) avant', variable=self.xp_sess).pack(side='left', padx=12)
+
+        row2 = ttk.Frame(f)
+        row2.pack(fill='x', pady=4)
+        ttk.Label(row2, text='Commande hexa :').pack(side='left')
+        self.xp_cmd = tk.StringVar()
+        e = ttk.Entry(row2, textvariable=self.xp_cmd, width=42, font=('Consolas', 10))
+        e.pack(side='left', padx=4)
+        e.bind('<Return>', lambda ev: self.xp_send())
+        ttk.Button(row2, text='Envoyer', command=self.xp_send).pack(side='left', padx=4)
+
+        row3 = ttk.Frame(f)
+        row3.pack(fill='x', pady=2)
+        ttk.Label(row3, text='Raccourcis :').pack(side='left')
+        for txt, cmd in (('Identifier (22 F1A0)', '22F1A0'),
+                         ('Lire DID 2021', '222021'),
+                         ('Session etendue 10 03', '1003'),
+                         ('Session Renault 10 C0', '10C0'),
+                         ('Reset 11 01', '1101')):
+            ttk.Button(row3, text=txt, command=lambda c=cmd: (self.xp_cmd.set(c), self.xp_send())).pack(side='left', padx=2)
+
+        ttk.Label(f, foreground='#036', justify='left',
+                  text="Pour lire un reglage : 22 + DID (ex 22 2021). Pour l'ecrire : 2E + DID + valeur "
+                       "(ex 2E 2021 01, comme DDT4All).").pack(fill='x', pady=(6, 2))
+
+        self.xp_out = tk.Text(f, height=16, font=('Consolas', 9), wrap='word')
+        self.xp_out.pack(fill='both', expand=True, pady=6)
+        self.xp_out.insert('end', "Pret. Choisis l'adresse, tape une commande, Envoyer.\n")
+        self.xp_out.configure(state='disabled')
+
+    def _xp_log(self, line):
+        self.xp_out.configure(state='normal')
+        self.xp_out.insert('end', line + '\n')
+        self.xp_out.see('end')
+        self.xp_out.configure(state='disabled')
+
+    def xp_send(self):
+        if not self.need_link():
+            return
+        tx = self.xp_tx.get().strip().upper()
+        rx = self.xp_rx.get().strip().upper()
+        cmd = self.xp_cmd.get().replace(' ', '').upper()
+        if not cmd or any(c not in '0123456789ABCDEF' for c in cmd) or len(cmd) % 2:
+            messagebox.showinfo('Commande', 'Tape une commande en hexa (nombre pair de caracteres).')
+            return
+        is_write = cmd.startswith('2E') and len(cmd) >= 6
+        if is_write and not messagebox.askyesno(
+                'Ecriture', "Tu vas ECRIRE dans le calculateur %s :\n%s\n\nUne lecture de securite du meme DID est "
+                            "faite avant. Continuer ?" % (tx, cmd)):
+            return
+
+        def job():
+            self.link.set_ecu(tx, rx)
+            out = []
+            if self.xp_sess.get():
+                for s in ('10C0', '1003'):
+                    try:
+                        self.link.request(s)
+                        out.append('Session %s ouverte' % s)
+                        break
+                    except ElmError as ex:
+                        out.append('Session %s refusee : %s' % (s, ex))
+            if is_write:
+                did = cmd[2:6]
+                try:
+                    before = self.link.request('22' + did)
+                    out.append('AVANT  22%s -> %s' % (did, before))
+                    os.makedirs(dg.BACKUP_DIR, exist_ok=True)
+                    with open(os.path.join(dg.BACKUP_DIR, 'journal_ecritures.txt'), 'a', encoding='utf-8') as jf:
+                        jf.write('%s | expert | %s/%s | 22%s AVANT=%s | ecriture=%s\n'
+                                 % (time.strftime('%Y-%m-%d %H:%M:%S'), tx, rx, did, before, cmd))
+                except ElmError as ex:
+                    out.append('Lecture AVANT impossible (22%s) : %s' % (did, ex))
+            try:
+                resp = self.link.request(cmd)
+                out.append('ENVOI  %s' % cmd)
+                out.append('REPONSE %s' % resp)
+            except ElmError as ex:
+                out.append('ENVOI  %s' % cmd)
+                out.append('REFUS / PAS DE REPONSE : %s' % ex)
+            if is_write:
+                try:
+                    after = self.link.request('22' + cmd[2:6])
+                    out.append('APRES  22%s -> %s' % (cmd[2:6], after))
+                except ElmError as ex:
+                    out.append('Relecture impossible : %s' % ex)
+            return out
+
+        self._xp_log('--- %s/%s ---' % (tx, rx))
+        self.run(job, lambda lines: [self._xp_log('  ' + l) for l in lines])
 
     def fill_buttons(self):
         for w in self.btn_frame.winfo_children():
