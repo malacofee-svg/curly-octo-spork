@@ -418,6 +418,10 @@ class App(tk.Tk):
         ttk.Button(row, text='Chercher les parametres', command=self.as_search).pack(side='left')
         ttk.Button(row, text='Lire les valeurs', command=self.as_read).pack(side='left', padx=6)
         ttk.Button(row, text='Sauvegarder', command=self.as_backup).pack(side='left')
+        ttk.Label(row, text='  Filtrer :').pack(side='left')
+        self.as_filter = tk.StringVar()
+        self.as_filter.trace_add('write', lambda *a: self._as_fill())
+        ttk.Entry(row, textvariable=self.as_filter, width=16).pack(side='left', padx=2)
         tf = ttk.Frame(right)
         tf.pack(fill='both', expand=True)
         self.as_tree = ttk.Treeview(tf, columns=('calc', 'param', 'val'), show='headings')
@@ -454,7 +458,10 @@ class App(tk.Tk):
 
     def _as_fill(self):
         self.as_tree.delete(*self.as_tree.get_children())
+        filt = self.as_filter.get() if hasattr(self, 'as_filter') else ''
         for i, r in enumerate(self.as_rows):
+            if filt and not matches(r['param'], filt):
+                continue
             self.as_tree.insert('', 'end', iid=str(i), values=(
                 '%s (%s)' % (r['type'], r['ecu'].name or r['ecu'].filename), r['param'], r.get('val', '')))
 

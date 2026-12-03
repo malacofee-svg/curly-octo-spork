@@ -30,6 +30,11 @@
       "nom": "Vitres a la telecommande",
       "description": "Montee / descente des vitres par appui long sur la telecommande.",
       "etapes": []
+    },
+    {
+      "nom": "Reglages cockpit",
+      "description": "Reglages du tableau de bord (themes, animation, vitesse numerique, menus...).",
+      "etapes": []
     }
   ]
 }

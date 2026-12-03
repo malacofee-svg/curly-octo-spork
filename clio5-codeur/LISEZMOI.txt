@@ -33,6 +33,9 @@ UTILISATION
    ALARME, VITRES A LA TELECOMMANDE...). L'assistant sait quels calculateurs modifier pour
    chaque codage, les retrouve dans le scan et liste TOUS les parametres concernes d'un coup.
    "Sauvegarder" -> "Lire les valeurs" -> choisir la valeur -> ECRIRE ou "Ajouter au bouton".
+   REGLAGES DU COCKPIT : codages "Cockpit : ..." (themes / vues, animation de demarrage et
+   balayage des aiguilles, vitesse numerique / unites / langue, ordinateur de bord / menus)
+   et "Cockpit : TOUS les reglages" (tout le tableau de bord, avec la case Filtrer).
    Le catalogue est dans codages.json (modifiable : calculateurs et mots-cles par codage).
    Alarme : sirene (et capteurs volumetriques) montes. Vitres : leve-vitres impulsionnels
    avec anti-pincement obligatoires.
