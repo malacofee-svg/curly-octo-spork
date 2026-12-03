@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private var types: Map<String, String> = mapOf()
     private var codages: List<Codage> = listOf()
     private var curCodage: Codage? = null
+    private var asTarget: String? = null  // bouton vide en cours de remplissage
     private class Row(val type: String, val ecu: Ecu, val p: Param) { var v = "" }
     private var asRows: List<Row> = listOf()
     @Volatile private var busy = false
@@ -277,11 +278,18 @@ class MainActivity : Activity() {
 
     private var pendingBt: (() -> Unit)? = null
 
+    /** Android 12+ : demande "Appareils a proximite" (CONNECT + SCAN). Retourne true si on attend la reponse. */
+    private fun needBtPerm(then: () -> Unit): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        val manque = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (manque.isEmpty()) return false
+        pendingBt = then; requestPermissions(manque.toTypedArray(), PERM_BT); return true
+    }
+
     @SuppressLint("MissingPermission")
     private fun pickDevice(done: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            pendingBt = { pickDevice(done) }; requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERM_BT); return
-        }
+        if (needBtPerm { pickDevice(done) }) return
         val ad = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (ad == null || !ad.isEnabled) { msg("Bluetooth", "Active le Bluetooth du telephone."); return }
         val devs = ad.bondedDevices.toList().sortedByDescending { (it.name ?: "").uppercase().let { n -> n.contains("OBDLINK") || n.contains("OBD") || n.contains("ELM") } }
@@ -294,7 +302,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERM_BT) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) pendingBt?.invoke()
+            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) pendingBt?.invoke()
             else msg("Bluetooth", "Sans l'autorisation 'Appareils a proximite', l'appli ne peut pas parler a l'OBDLink.")
             pendingBt = null
         }
@@ -303,9 +311,7 @@ class MainActivity : Activity() {
     @SuppressLint("MissingPermission")
     private fun connect(sim: Boolean) {
         if (!sim) {
-            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                pendingBt = { connect(false) }; requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERM_BT); return
-            }
+            if (needBtPerm { connect(false) }) return
             if (prefs.getString("bt_addr", null) == null) { pickDevice { connect(false) }; return }
         }
         link?.close(); link = null; diag = null
@@ -378,6 +384,18 @@ class MainActivity : Activity() {
     }
 
     // ======================= onglet Assistant =======================
+    /** Bouton vide : ouvre l'Assistant sur le codage correspondant. */
+    private fun fillRecipe(nom: String) {
+        val mots = Txt.norm(nom).split(" ").toSet()
+        curCodage = codages.firstOrNull { it.bouton == nom }
+            ?: codages.maxByOrNull { c -> Txt.norm(c.bouton + " " + c.nom).split(" ").count { it in mots } }
+        asTarget = nom; asRows = listOf()
+        show("Assistant")
+        msg("Remplir le bouton", "Le bouton \"$nom\" est vide.\n\n1. Fais un Scan si ce n'est pas deja fait.\n" +
+            "2. Chercher, puis Lire valeurs.\n3. Touche le bon parametre, choisis la valeur, puis \"Ajouter au bouton\".\n\n" +
+            "Le bouton sera actif des qu'il aura au moins une etape.")
+    }
+
     private fun tabAssistant(): View {
         val v = vbox()
         v.addView(label("Codage a faire :", 15f, true))
@@ -389,10 +407,11 @@ class MainActivity : Activity() {
         val info = label(curCodage?.let { "${it.conseil}\nCalculateurs : ${it.calculateurs.joinToString(", ")}\nBouton : ${it.bouton}" }
             ?: "1. Scan.  2. Choisis un codage.  3. Chercher.", 13f)
         v.addView(info)
+        asTarget?.let { v.addView(label(">>> Remplissage du bouton \"$it\" : choisis un parametre puis \"Ajouter au bouton\".", 14f, true, C.JAUNE)) }
         sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, w: View?, pos: Int, id: Long) {
                 val c = if (pos == 0) null else codages[pos - 1]
-                if (c !== curCodage) { curCodage = c; asRows = listOf(); show("Assistant") }
+                if (c !== curCodage) { curCodage = c; asTarget = null; asRows = listOf(); show("Assistant") }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
@@ -402,7 +421,7 @@ class MainActivity : Activity() {
             holder.removeAllViews()
             val rows = asRows.withIndex().filter { filt.isEmpty() || Txt.matches(it.value.p.name, filt) }
             holder.addView(listView(rows.map { Line("${it.value.p.name}\n   ${it.value.type} (${it.value.ecu.name}) = ${it.value.v.ifEmpty { "non lu" }}") }) { i ->
-                valueDialog(rows[i].value.ecu, rows[i].value.p.name, curCodage?.bouton, curCodage?.conseil ?: "") { nv -> rows[i].value.v = nv; fillList(filt) }
+                valueDialog(rows[i].value.ecu, rows[i].value.p.name, asTarget ?: curCodage?.bouton, curCodage?.conseil ?: "") { nv -> rows[i].value.v = nv; fillList(filt) }
             })
         }
         v.addView(edit("Filtrer (ex : vitesse|langue)") { fillList(it) })
@@ -581,14 +600,13 @@ class MainActivity : Activity() {
             val b = arr.getJSONObject(i)
             val ready = Profiles.ready(b)
             val steps = b.optJSONArray("etapes")
-            v.addView(btn(b.getString("nom"), true) { runRecipe(b, clear.isChecked) }.apply {
-                isEnabled = ready
+            v.addView(btn(b.getString("nom") + if (ready) "" else "  (a remplir)", true) { if (ready) runRecipe(b, clear.isChecked) else fillRecipe(b.getString("nom")) }.apply {
                 paint(this, if (ready) C.RAPIDES[i % C.RAPIDES.size] else Color.parseColor("#3A3F46"), 14)
                 setTextColor(if (ready) Color.WHITE else C.GRIS); minHeight = dp(66)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) })
             v.addView(label(b.optString("description") + "\n" + if (ready) (0 until steps!!.length()).joinToString("\n") {
                 val s = steps.getJSONObject(it); "  - ${s.optString("fichier")} : ${s.optString("parametre")} = ${s.optString("valeur")}"
-            } else "  (a completer depuis l'Assistant ou l'onglet Config)", 12f))
+            } else "  (vide : touche-le pour le remplir avec l'Assistant)", 12f))
         }
         return ScrollView(this).apply { addView(v) }
     }

@@ -35,15 +35,58 @@ def list_ports():
 
 
 class Elm:
-    def __init__(self, port, baud=38400, log=print):
+    BAUDS = (115200, 38400, 230400, 500000, 9600, 57600, 1000000, 2000000)
+
+    def __init__(self, port, baud=0, log=print):
+        """baud = 0 (ou 'auto') : essaie automatiquement les vitesses courantes."""
         if serial is None:
             raise ElmError("Module 'pyserial' manquant : lance  py -m pip install pyserial")
         self.log = log
         self.port = port.split(' - ')[0].strip()
-        self.ser = serial.Serial(self.port, baud, timeout=0.1)
         self.cur_tx = None
         self.version = ''
-        self._init()
+        try:
+            baud = int(baud)
+        except (TypeError, ValueError):
+            baud = 0
+        essais = [baud] + [b for b in self.BAUDS if b != baud] if baud else list(self.BAUDS)
+        recus = []
+        for b in essais:
+            try:
+                self.ser = serial.Serial(self.port, b, timeout=0.1)
+            except Exception as e:
+                raise ElmError("Impossible d'ouvrir %s : %s (port deja utilise par un autre logiciel ?)" % (self.port, e))
+            self.log("Essai %s a %d bauds..." % (self.port, b))
+            if self._probe():
+                self.baud = b
+                self.log("Interface trouvee a %d bauds" % b)
+                self._init()
+                return
+            recus.append('%d: %r' % (b, self.version[:20]))
+            self.close()
+        raise ElmError("Pas de reponse ELM327 / OBDLink sur %s.\nVitesses essayees : %s\n"
+                       "Verifie que c'est le bon port COM (Gestionnaire de peripheriques), que le boitier est "
+                       "branche sur la prise OBD, contact mis, et qu'aucun autre logiciel (PyRen, DDT4All...) n'utilise le port."
+                       % (self.port, ', '.join(recus)))
+
+    @staticmethod
+    def _ok(txt):
+        t = txt.upper()
+        return 'ELM' in t or 'STN' in t or 'OBDLINK' in t
+
+    def _probe(self):
+        """Reveille l'interface et verifie qu'elle repond a cette vitesse."""
+        try:
+            self.ser.write(b'\r\r'); time.sleep(0.2); self.ser.reset_input_buffer()
+            self.version = self._raw('ATI', timeout=1.5)
+            if self._ok(self.version):
+                return True
+            r = self._raw('ATZ', timeout=3)
+            time.sleep(0.5)
+            self.version = self._raw('ATI', timeout=1.5) or r
+            return self._ok(self.version) or self._ok(r)
+        except Exception:
+            return False
 
     def close(self):
         try:
@@ -70,14 +113,14 @@ class Elm:
         return r
 
     def _init(self):
-        self._raw('ATZ', timeout=5)
-        time.sleep(0.5)
-        self.version = self._raw('ATI')
         for c in ('ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0'):
             self.at(c)
-        if 'ELM' not in self.version.upper() and 'STN' not in self.version.upper() \
-                and 'OBDLINK' not in self.version.upper():
-            raise ElmError("Pas de reponse ELM327 sur %s (recu : %r)" % (self.port, self.version))
+        try:
+            sti = self._raw('STI', timeout=1)
+            if 'STN' in sti.upper() or 'OBDLINK' in sti.upper():
+                self.version = '%s (%s)' % (sti.splitlines()[0], self.version)
+        except Exception:
+            pass
         self.log("Interface : %s" % self.version)
 
     def set_ecu(self, tx, rx, baudrate=500000):

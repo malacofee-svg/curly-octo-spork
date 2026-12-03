@@ -192,8 +192,8 @@ class App(tk.Tk):
         ttk.Button(f, text='Actualiser', command=lambda: self.port_cb.configure(values=list_ports())) \
             .grid(row=1, column=2, padx=4)
         ttk.Label(f, text='Vitesse :').grid(row=2, column=0, sticky='w')
-        self.baud_cb = ttk.Combobox(f, width=12, values=['38400', '115200', '230400', '500000'])
-        self.baud_cb.set(self.settings.get('baud', '38400'))
+        self.baud_cb = ttk.Combobox(f, width=12, values=['Auto', '38400', '115200', '9600', '230400', '500000'])
+        self.baud_cb.set(self.settings.get('baud', 'Auto'))
         self.baud_cb.grid(row=2, column=1, sticky='w')
         self.sim = tk.BooleanVar(value=False)
         ttk.Checkbutton(f, text='Mode simulation (test sans voiture)', variable=self.sim) \
@@ -227,7 +227,7 @@ class App(tk.Tk):
             self.link.close()
 
         def job():
-            return FakeElm(self.log) if sim else Elm(port, int(baud), self.log)
+            return FakeElm(self.log) if sim else Elm(port, 0 if baud == 'Auto' else baud, self.log)
 
         def done(link):
             self.link = link
@@ -394,6 +394,8 @@ class App(tk.Tk):
     def _tab_assistant(self, nb):
         f = ttk.Frame(nb, padding=10)
         nb.add(f, text='3. Assistant codage')
+        self.tab_assist = f
+        self.as_target = None
         try:
             self.as_types, self.as_codages = asst.load_catalog()
         except Exception as e:  # noqa
@@ -449,6 +451,7 @@ class App(tk.Tk):
 
     def as_select(self):
         c = self.as_codage()
+        self.as_target = None
         if not c:
             return
         self.as_info.configure(text='%s\nCalculateurs a modifier : %s\nBouton rapide : %s' % (
@@ -562,7 +565,7 @@ class App(tk.Tk):
         r = self.as_rows[int(sel[0])]
         prof = self.profile_cb.get() or 'Clio 5'
         recipes = dg.load_recipes(profile_path(prof))
-        nom = c.get('bouton') or c['nom']
+        nom = self.as_target or c.get('bouton') or c['nom']
         b = next((x for x in recipes if x['nom'] == nom), None)
         if b is None:
             b = {'nom': nom, 'description': c.get('conseil', ''), 'etapes': []}
@@ -849,18 +852,39 @@ class App(tk.Tk):
             ready = dg.recipe_ready(r)
             box = ttk.Frame(self.btn_frame)
             box.pack(fill='x', pady=5)
-            b = ttk.Button(box, text=r['nom'], style='Big.TButton', width=32,
-                           command=lambda r=r: self.run_recipe(r))
+            b = ttk.Button(box, text=r['nom'] if ready else r['nom'] + '  (a remplir)', style='Big.TButton', width=32,
+                           command=lambda r=r: self.run_recipe(r) if dg.recipe_ready(r) else self.fill_recipe(r))
             b.pack(side='left')
-            if not ready:
-                b.state(['disabled'])
             info = r.get('description', '')
             if ready:
                 info += '\n' + '\n'.join('  - %s : %s = %s' % (s['fichier'], s['parametre'], s['valeur'])
                                          for s in r['etapes'])
             else:
-                info += '\n  (a completer : ajoute les etapes depuis l\'onglet Configuration)'
+                info += '\n  (vide : clique dessus pour le remplir avec l\'Assistant)'
             ttk.Label(box, text=info, justify='left').pack(side='left', padx=10)
+
+    def fill_recipe(self, r):
+        """Bouton vide : ouvre l'Assistant sur le codage correspondant pour le remplir."""
+        nom = r['nom']
+        idx = next((i for i, c in enumerate(self.as_codages) if (c.get('bouton') or c['nom']) == nom), None)
+        if idx is None:  # pas de codage du meme nom : celui qui a le plus de mots en commun
+            mots = set(asst.norm(nom).split())
+            best = max(enumerate(self.as_codages), default=None,
+                       key=lambda ic: len(mots & set(asst.norm(ic[1].get('bouton', '') + ' ' + ic[1]['nom']).split())))
+            idx = best[0] if best else None
+        self.nb.select(self.tab_assist)
+        if idx is not None:
+            self.as_lb.selection_clear(0, 'end')
+            self.as_lb.selection_set(idx)
+            self.as_lb.see(idx)
+            self.as_select()
+        self.as_target = nom
+        self.as_info.configure(text=self.as_info.cget('text') + '\n\n>>> Remplissage du bouton "%s"' % nom)
+        messagebox.showinfo('Remplir le bouton', 'Le bouton "%s" est vide.\n\n'
+                            '1. Fais un Scan (onglet 2) si ce n\'est pas deja fait.\n'
+                            '2. Clique "Chercher les parametres" puis "Lire les valeurs".\n'
+                            '3. Choisis le parametre, la nouvelle valeur, puis "Ajouter au bouton".\n\n'
+                            'Le bouton sera actif des qu\'il aura au moins une etape.' % nom)
 
     def vehicle(self):
         """(nom du vehicule, code projet) du profil choisi."""

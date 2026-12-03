@@ -124,6 +124,18 @@
       "conseil": "Ne changer que les parametres ARRIERE (ar, rear, arriere)."
     },
     {
+      "nom": "Desactiver radars de stationnement AVANT + ARRIERE",
+      "calculateurs": [
+        "Aide au parking",
+        "UCH / BCM (habitacle)",
+        "Multimedia",
+        "Tableau de bord"
+      ],
+      "parametres": "park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc|capteur",
+      "bouton": "Desactiver radars AVANT + ARRIERE",
+      "conseil": "Desactive l'aide au parking avant ET arriere. Souvent un seul parametre 'presence aide au parking' (sinon un AVANT et un ARRIERE). Si l'angle mort utilise les memes capteurs (Sandero 3), le desactiver aussi sinon defaut / voyant."
+    },
+    {
       "nom": "Desactiver radars AVANT + alerte angle mort",
       "calculateurs": [
         "Aide au parking",
