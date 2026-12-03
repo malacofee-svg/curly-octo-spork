@@ -18,7 +18,26 @@ from elm import Elm, FakeElm, ElmError, list_ports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.join(HERE, 'reglages.json')
-RECIPES = os.path.join(HERE, 'recettes.json')
+PROFILES_DIR = os.path.join(HERE, 'profils')
+
+# Mots-cles pour retrouver vite les parametres d'aide au stationnement dans la base
+PARKING_KEYWORDS = 'park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
+
+
+def matches(text, filt):
+    """Filtre simple : plusieurs mots separes par | = l'un OU l'autre."""
+    text = text.lower()
+    words = [w.strip() for w in filt.lower().split('|') if w.strip()]
+    return not words or any(w in text for w in words)
+
+
+def list_profiles():
+    os.makedirs(PROFILES_DIR, exist_ok=True)
+    return sorted(f[:-5] for f in os.listdir(PROFILES_DIR) if f.lower().endswith('.json'))
+
+
+def profile_path(name):
+    return os.path.join(PROFILES_DIR, name + '.json')
 
 
 class App(tk.Tk):
@@ -36,6 +55,11 @@ class App(tk.Tk):
         self.params = []
         self.values = {}
         self.settings = self._load_settings()
+        # ancienne version : recettes.json -> profils/Clio 5.json
+        old = os.path.join(HERE, 'recettes.json')
+        if os.path.exists(old) and not os.path.exists(profile_path('Clio 5')):
+            os.makedirs(PROFILES_DIR, exist_ok=True)
+            os.replace(old, profile_path('Clio 5'))
 
         style = ttk.Style(self)
         style.configure('Big.TButton', font=('Segoe UI', 13, 'bold'), padding=12)
@@ -229,7 +253,8 @@ class App(tk.Tk):
         self.search.trace_add('write', lambda *a: self.filter_files())
         ttk.Entry(row, textvariable=self.search, width=40).pack(side='left', padx=4)
         ttk.Label(left, foreground='#555',
-                  text="Tape une partie du nom du fichier (ex : TDB, UCH, BCM, MULTIMEDIA, IVI...). "
+                  text="Tape une partie du nom du fichier (ex : TDB, UCH, BCM, MULTIMEDIA, UPA...). "
+                       "Plusieurs mots possibles avec | (ex : UPA|PARK). "
                        "Prends le meme fichier que celui utilise par PyRen pour ta voiture.") \
             .pack(fill='x', pady=4)
         lf = ttk.Frame(left)
@@ -257,9 +282,9 @@ class App(tk.Tk):
         self.dtc_tree.pack(pady=8, fill='y', expand=True)
 
     def filter_files(self):
-        s = self.search.get().lower() if hasattr(self, 'search') else ''
+        s = self.search.get() if hasattr(self, 'search') else ''
         self.files_lb.delete(0, 'end')
-        self._shown = [p for p in self.db_files if s in os.path.basename(p).lower()][:3000]
+        self._shown = [p for p in self.db_files if matches(os.path.basename(p), s)][:3000]
         for p in self._shown:
             self.files_lb.insert('end', os.path.basename(p))
 
@@ -328,6 +353,11 @@ class App(tk.Tk):
         self.pfilter.trace_add('write', lambda *a: self.fill_params())
         ttk.Entry(row, textvariable=self.pfilter, width=35).pack(side='left', padx=4)
         ttk.Button(row, text='Lire les valeurs actuelles', command=self.read_values).pack(side='left', padx=8)
+        ttk.Button(row, text='Aide au stationnement', command=lambda: self.pfilter.set(PARKING_KEYWORDS)) \
+            .pack(side='left', padx=2)
+        ttk.Button(row, text='Ecran / afficheur', command=lambda: self.pfilter.set('ecran|afficheur|display|pouce|inch')) \
+            .pack(side='left', padx=2)
+        ttk.Button(row, text='Tout', command=lambda: self.pfilter.set('')).pack(side='left', padx=2)
 
         tf = ttk.Frame(f)
         tf.pack(fill='both', expand=True, pady=6)
@@ -355,16 +385,16 @@ class App(tk.Tk):
         if not hasattr(self, 'ptree'):
             return
         self.ptree.delete(*self.ptree.get_children())
-        s = self.pfilter.get().lower()
+        s = self.pfilter.get()
         for pname, w, rd in self.params:
-            if s in pname.lower():
+            if matches(pname, s):
                 self.ptree.insert('', 'end', iid=pname, values=(pname, self.values.get(pname, ''), w.sentbytes))
 
     def read_values(self):
         if not self.need_ecu():
             return
-        s = self.pfilter.get().lower()
-        sel = [p for p in self.params if s in p[0].lower()]
+        s = self.pfilter.get()
+        sel = [p for p in self.params if matches(p[0], s)]
 
         def done(vals):
             self.values.update(vals)
@@ -408,10 +438,12 @@ class App(tk.Tk):
         if not sel or self.ecu is None or self.val_cb.get() == '':
             messagebox.showinfo('Bouton', 'Selectionne un parametre ET une valeur.')
             return
-        recipes = dg.load_recipes(RECIPES)
+        prof = self.profile_cb.get() or 'Clio 5'
+        recipes = dg.load_recipes(profile_path(prof))
         names = [r['nom'] for r in recipes]
         win = tk.Toplevel(self)
         win.title('Ajouter au bouton')
+        ttk.Label(win, text='Vehicule : %s  (change-le dans l\'onglet Boutons rapides)' % prof).pack(padx=10, pady=6)
         ttk.Label(win, text='Nom du bouton (existant ou nouveau) :').pack(padx=10, pady=6)
         cb = ttk.Combobox(win, values=names, width=40)
         cb.pack(padx=10)
@@ -426,7 +458,7 @@ class App(tk.Tk):
                 recipes.append(r)
             r['etapes'] = [s for s in r['etapes'] if s.get('parametre')]  # retire les exemples vides
             r['etapes'].append({'fichier': self.ecu.filename, 'parametre': sel[0], 'valeur': self.val_cb.get()})
-            dg.save_recipes(RECIPES, recipes)
+            dg.save_recipes(profile_path(prof), recipes)
             self.log('Etape ajoutee au bouton "%s"' % nom)
             win.destroy()
             self.fill_buttons()
@@ -438,6 +470,13 @@ class App(tk.Tk):
         nb.add(f, text='4. Boutons rapides')
         top = ttk.Frame(f)
         top.pack(fill='x')
+        ttk.Label(top, text='Vehicule :', style='Head.TLabel').pack(side='left')
+        self.profile_cb = ttk.Combobox(top, values=list_profiles(), width=28, state='readonly')
+        self.profile_cb.pack(side='left', padx=6)
+        prof = self.settings.get('profil')
+        self.profile_cb.set(prof if prof in list_profiles() else (list_profiles() or [''])[0])
+        self.profile_cb.bind('<<ComboboxSelected>>', lambda e: self._profile_changed())
+        ttk.Button(top, text='Nouveau vehicule...', command=self.new_profile).pack(side='left', padx=4)
         self.clear_after = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text='Effacer les defauts apres codage', variable=self.clear_after).pack(side='left')
         ttk.Button(top, text='Recharger', command=self.fill_buttons).pack(side='right')
@@ -448,7 +487,8 @@ class App(tk.Tk):
     def fill_buttons(self):
         for w in self.btn_frame.winfo_children():
             w.destroy()
-        recipes = dg.load_recipes(RECIPES)
+        self.profile_cb.configure(values=list_profiles())
+        recipes = dg.load_recipes(profile_path(self.profile_cb.get())) if self.profile_cb.get() else []
         if not recipes:
             ttk.Label(self.btn_frame, text='Aucun bouton. Cree-les depuis l\'onglet Configuration.').pack()
         for r in recipes:
@@ -467,6 +507,29 @@ class App(tk.Tk):
             else:
                 info += '\n  (a completer : ajoute les etapes depuis l\'onglet Configuration)'
             ttk.Label(box, text=info, justify='left').pack(side='left', padx=10)
+
+    def _profile_changed(self):
+        self.settings['profil'] = self.profile_cb.get()
+        self._save_settings()
+        self.fill_buttons()
+
+    def new_profile(self):
+        win = tk.Toplevel(self)
+        win.title('Nouveau vehicule')
+        ttk.Label(win, text='Nom du vehicule (ex : Captur 2 2021) :').pack(padx=10, pady=6)
+        e = ttk.Entry(win, width=35)
+        e.pack(padx=10)
+
+        def ok():
+            nom = ''.join(c for c in e.get().strip() if c not in '\\/:*?"<>|')
+            if not nom:
+                return
+            if not os.path.exists(profile_path(nom)):
+                dg.save_recipes(profile_path(nom), [])
+            self.profile_cb.set(nom)
+            self._profile_changed()
+            win.destroy()
+        ttk.Button(win, text='Creer', command=ok).pack(pady=10)
 
     def run_recipe(self, r):
         if not self.need_link():

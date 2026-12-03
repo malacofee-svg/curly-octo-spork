@@ -1,0 +1,19 @@
+{
+  "boutons": [
+    {
+      "nom": "Desactiver radars AVANT",
+      "description": "Supprime l'aide au stationnement avant (capteurs avant demontes ou en defaut).",
+      "etapes": []
+    },
+    {
+      "nom": "Desactiver radars ARRIERE",
+      "description": "Supprime l'aide au stationnement arriere.",
+      "etapes": []
+    },
+    {
+      "nom": "Desactiver radars AVANT + ARRIERE",
+      "description": "Supprime toute l'aide au stationnement (avant et arriere).",
+      "etapes": []
+    }
+  ]
+}

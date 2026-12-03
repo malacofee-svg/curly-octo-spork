@@ -23,7 +23,22 @@ UTILISATION
 4. Onglet "Boutons rapides" : une fois que tu as trouve les bons reglages, utilise
    "Ajouter a un bouton rapide..." dans l'onglet Configuration. Ensuite un seul clic
    refait tout le codage (sauvegarde + ecritures + effacement des defauts).
-   Les boutons sont enregistres dans recettes.json (tu peux le copier pour une autre voiture).
+   Les boutons sont classes par vehicule (menu "Vehicule" en haut de l'onglet) et
+   enregistres dans le dossier "profils" (un fichier par vehicule, copiable sur un autre PC).
+   "Nouveau vehicule..." cree un nouveau profil.
+
+DESACTIVER LES RADARS DE STATIONNEMENT (ex : Sandero 3 2022)
+1. Onglet Boutons rapides : choisir le vehicule "Sandero 3 (2022)".
+2. Onglet Calculateur : charger le fichier de l'UCH/BCM de la voiture (celui de PyRen),
+   puis SAUVEGARDER TOUTE LA CONFIG.
+3. Onglet Configuration : bouton "Aide au stationnement" (filtre automatique),
+   puis "Lire les valeurs actuelles". Reperer les parametres avant / arriere.
+   Si rien n'apparait, essayer le calculateur d'aide au parking (recherche : UPA|PARK)
+   ou le combine / multimedia.
+4. Choisir la valeur (ex : Absent / Sans / Non), cliquer "Ajouter a un bouton rapide..."
+   et choisir "Desactiver radars AVANT", "ARRIERE" ou "AVANT + ARRIERE".
+5. Ensuite un seul clic sur le bouton suffit (sauvegarde + ecriture + effacement defauts).
+   Couper le contact 30 s, remettre, verifier qu'il n'y a plus de bip ni d'alerte.
 
 SECURITE
 - Le logiciel n'ecrit que dans les blocs qu'il peut relire : il repart toujours de la
