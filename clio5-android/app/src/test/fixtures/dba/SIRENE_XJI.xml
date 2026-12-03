@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<ECU><Target Name="SIRENE ALARME"><Projects><XJI/></Projects><CAN BaudRate="500000"><SendId><CANId Value="1890"/></SendId><ReceiveId><CANId Value="1922"/></ReceiveId></CAN></Target>
+<Datas><Data Name="Sirène autonome"><Bits count="1"><List><Item Value="0" Text="Sans"/><Item Value="1" Text="Avec"/></List></Bits></Data><Data Name="Langue"><Bits count="1"><List><Item Value="0" Text="Sans"/><Item Value="1" Text="Avec"/></List></Bits></Data></Datas><Requests Endian="Big">
+<Request Name="Lecture CF"><Sent><SentBytes>220401</SentBytes></Sent><Received><DataItem Name="Sirène autonome" FirstByte="4" BitOffset="0"/><DataItem Name="Langue" FirstByte="4" BitOffset="1"/></Received></Request>
+<Request Name="Ecriture CF"><Sent><SentBytes>2E040100</SentBytes><DataItem Name="Sirène autonome" FirstByte="4" BitOffset="0"/><DataItem Name="Langue" FirstByte="4" BitOffset="1"/></Sent></Request></Requests></ECU>

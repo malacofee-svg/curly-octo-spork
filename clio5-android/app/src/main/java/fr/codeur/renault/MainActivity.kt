@@ -1,0 +1,605 @@
+package fr.codeur.renault
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+    private val ui = Handler(Looper.getMainLooper())
+    private val exec = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("reglages", Context.MODE_PRIVATE) }
+    private val backupDir by lazy { File(getExternalFilesDir(null) ?: filesDir, "sauvegardes") }
+    private val profiles by lazy { Profiles(File(filesDir, "profils")) }
+
+    private var link: Link? = null
+    private var diag: Diag? = null
+    private lateinit var base: Base
+    private var index: Map<String, Info?>? = null
+    private var scanRes: List<ScanResult> = listOf()
+    private var ecu: Ecu? = null
+    private var params: List<Param> = listOf()
+    private val values = HashMap<String, String>()
+    private var types: Map<String, String> = mapOf()
+    private var codages: List<Codage> = listOf()
+    private var curCodage: Codage? = null
+    private class Row(val type: String, val ecu: Ecu, val p: Param) { var v = "" }
+    private var asRows: List<Row> = listOf()
+    @Volatile private var busy = false
+    @Volatile private var stopScan = false
+    private val logLines = ArrayList<String>()
+
+    private lateinit var status: TextView
+    private lateinit var content: FrameLayout
+    private lateinit var logMini: TextView
+    private val tabs = LinkedHashMap<String, () -> View>()
+    private var curTab = ""
+
+    // ======================= outils d'interface =======================
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun vbox(pad: Int = 10) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(pad), dp(pad), dp(pad), dp(pad)) }
+    private fun hbox() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private fun label(t: String, size: Float = 15f, bold: Boolean = false, color: Int = Color.DKGRAY) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(4), 0, dp(4))
+    }
+    private fun btn(t: String, big: Boolean = false, f: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; textSize = if (big) 17f else 14f; setOnClickListener { f() }
+    }
+    private fun edit(hint: String, onChange: (String) -> Unit = {}) = EditText(this).apply {
+        this.hint = hint; isSingleLine = true
+        addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = onChange(s.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+    private fun scrollRow(vararg v: View) = HorizontalScrollView(this).apply { addView(hbox().apply { v.forEach { addView(it) } }) }
+    private fun LinearLayout.fill(v: View) { addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)) }
+
+    private class Line(val text: String, val color: Int = Color.BLACK)
+    private fun listView(items: List<Line>, onClick: (Int) -> Unit = {}): ListView = ListView(this).apply {
+        adapter = object : BaseAdapter() {
+            override fun getCount() = items.size
+            override fun getItem(p: Int) = items[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, cv: View?, parent: ViewGroup?): View =
+                ((cv as? TextView) ?: TextView(this@MainActivity).apply { textSize = 14f; setPadding(dp(8), dp(10), dp(8), dp(10)) })
+                    .apply { text = items[p].text; setTextColor(items[p].color) }
+        }
+        setOnItemClickListener { _, _, pos, _ -> onClick(pos) }
+    }
+
+    private fun msg(title: String, t: String) = AlertDialog.Builder(this).setTitle(title).setMessage(t).setPositiveButton("OK", null).show()
+    private fun confirm(title: String, t: String, yes: () -> Unit) =
+        AlertDialog.Builder(this).setTitle(title).setMessage(t).setPositiveButton("Oui") { _, _ -> yes() }.setNegativeButton("Non", null).show()
+
+    fun log(m: String) {
+        ui.post {
+            logLines.add(m); if (logLines.size > 2000) logLines.subList(0, 500).clear()
+            logMini.text = logLines.takeLast(2).joinToString("\n")
+            if (curTab == "Journal") show("Journal")
+        }
+        runCatching { backupDir.mkdirs(); File(backupDir, "journal.txt").appendText(m + "\n") }
+    }
+
+    private fun <T> run(job: () -> T, done: (T) -> Unit = {}) {
+        if (busy) { Toast.makeText(this, "Une operation est deja en cours", Toast.LENGTH_SHORT).show(); return }
+        busy = true; refreshStatus()
+        exec.execute {
+            try {
+                val r = job()
+                ui.post { busy = false; refreshStatus(); done(r) }
+            } catch (t: Throwable) {
+                log("ERREUR : ${t.message}")
+                ui.post { busy = false; refreshStatus(); msg("Erreur", t.message ?: t.toString()) }
+            }
+        }
+    }
+
+    private fun refreshStatus() {
+        val v = curProfile()
+        val pj = if (v.isNotEmpty()) profiles.projet(v) else ""
+        status.text = buildString {
+            append(if (link == null) "Non connecte" else "Connecte : ${link!!.version.lineSequence().firstOrNull() ?: ""}")
+            if (v.isNotEmpty()) append("  |  $v${if (pj.isNotEmpty()) " ($pj)" else ""}")
+            ecu?.let { append("\n${it.name} (${it.filename}) - ${params.size} parametres") }
+            if (busy) append("\n... operation en cours ...")
+        }
+        status.setBackgroundColor(if (link == null) Color.parseColor("#B00020") else Color.parseColor("#1B5E20"))
+    }
+
+    private fun needLink(): Boolean { if (diag == null) { msg("Pas connecte", "Connecte d'abord l'OBDLink (onglet Connexion)."); return false }; return true }
+    private fun needEcu(): Boolean { if (!needLink()) return false; if (ecu == null) { msg("Calculateur", "Charge d'abord un calculateur (Scan ou onglet Calculateur)."); return false }; return true }
+
+    private fun curProfile(): String = prefs.getString("profil", null)?.takeIf { it in profiles.list() } ?: profiles.list().firstOrNull() ?: ""
+
+    // ======================= demarrage =======================
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        base = Base(this) { log(it) }
+        seedAssets()
+        assets.open("codages.json").bufferedReader().use { Assistant.load(it.readText()) }.let { types = it.first; codages = it.second }
+
+        val root = vbox(0)
+        status = label("", 14f, true, Color.WHITE).apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
+        root.addView(status)
+        tabs["Connexion"] = ::tabConnexion; tabs["Scan"] = ::tabScan; tabs["Assistant"] = ::tabAssistant
+        tabs["Calculateur"] = ::tabCalculateur; tabs["Config"] = ::tabConfig; tabs["Boutons"] = ::tabBoutons; tabs["Journal"] = ::tabJournal
+        // onglets sur 2 lignes (tout visible sur un telephone)
+        val names = tabs.keys.toList()
+        for (line in listOf(names.take(4), names.drop(4))) {
+            val row = hbox()
+            for (t in line) row.addView(btn(t) { show(t) }.apply { textSize = 13f; setPadding(0, 0, 0, 0); tabBtns[t] = this },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            root.addView(row)
+        }
+        content = FrameLayout(this); root.fill(content)
+        logMini = label("", 12f, false, Color.GRAY).apply { setPadding(dp(8), dp(2), dp(8), dp(4)); maxLines = 2; setOnClickListener { show("Journal") } }
+        root.addView(logMini)
+        setContentView(root)
+        refreshStatus()
+        show("Connexion")
+        reloadBase()
+    }
+
+    private fun seedAssets() {
+        val dir = File(filesDir, "profils").apply { mkdirs() }
+        for (n in assets.list("profils") ?: arrayOf()) {
+            val f = File(dir, n); if (!f.exists()) assets.open("profils/$n").use { i -> f.outputStream().use { i.copyTo(it) } }
+        }
+    }
+
+    private val tabBtns = HashMap<String, Button>()
+    private fun show(t: String) {
+        curTab = t; content.removeAllViews(); content.addView(tabs[t]!!())
+        tabBtns.forEach { (k, b) -> b.setTypeface(null, if (k == t) Typeface.BOLD else Typeface.NORMAL); b.alpha = if (k == t) 1f else 0.75f }
+    }
+
+    // ======================= base =======================
+    private fun reloadBase() {
+        run({
+            base.close()
+            File(filesDir, "base").listFiles()?.sortedBy { it.name }?.forEach { runCatching { base.loadFile(it) }.onFailure { e -> log("${it.name} : ${e.message}") } }
+            prefs.getString("tree", null)?.let { u -> runCatching { base.loadTree(Uri.parse(u)) }.onFailure { e -> log("Dossier : ${e.message}") } }
+            base.sort()
+            if (base.entries.isNotEmpty()) {
+                log("Base : ${base.entries.size} fichiers calculateurs")
+                index = Scanner.buildIndex(base, File(filesDir, "index_base.json"), { log(it) }) { i, n -> log("  index $i / $n") }
+            } else index = null
+        }) { if (curTab == "Connexion" || curTab == "Calculateur") show(curTab) }
+    }
+
+    private val PICK_FILE = 1; private val PICK_TREE = 2; private val PICK_PROFILE = 3; private val PERM_BT = 10
+
+    @Deprecated("API simple sans AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            PICK_FILE -> {
+                val name = displayName(uri)
+                if (!name.lowercase().let { it.endsWith(".zip") || it.endsWith(".json") || it.endsWith(".xml") }) { msg("Base", "Choisis un fichier .zip, .json ou .xml"); return }
+                run({ log("Copie de $name dans l'appli..."); base.importUri(uri, name) }) { reloadBase() }
+            }
+            PICK_TREE -> {
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                prefs.edit().putString("tree", uri.toString()).apply(); reloadBase()
+            }
+            PICK_PROFILE -> run({
+                val name = displayName(uri).removeSuffix(".json")
+                val txt = contentResolver.openInputStream(uri)!!.bufferedReader().readText(); JSONObject(txt)
+                profiles.file(name).writeText(txt); name
+            }) { n -> log("Profil importe : $n"); prefs.edit().putString("profil", n).apply(); show("Boutons") }
+        }
+    }
+
+    private fun displayName(uri: Uri): String =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?: uri.lastPathSegment?.substringAfterLast('/') ?: "base.zip"
+
+    // ======================= onglet Connexion =======================
+    private fun tabConnexion(): View {
+        val v = vbox()
+        v.addView(label("Interface OBDLink LX (Bluetooth)", 17f, true))
+        v.addView(label("1. Appaire d'abord l'OBDLink LX dans les reglages Bluetooth du Samsung (appui sur le bouton du boitier).\n2. Contact mis, chargeur de batterie conseille.", 13f))
+        val dev = label("Boitier : " + (prefs.getString("bt_name", null) ?: "aucun choisi"), 15f)
+        v.addView(dev)
+        val sim = CheckBox(this).apply { text = "Mode simulation (test sans voiture)"; isChecked = prefs.getBoolean("sim", false) }
+        v.addView(btn("Choisir le boitier Bluetooth") { pickDevice { show("Connexion") } })
+        v.addView(sim)
+        v.addView(btn(if (link == null) "CONNECTER" else "RECONNECTER", true) { prefs.edit().putBoolean("sim", sim.isChecked).apply(); connect(sim.isChecked) })
+        if (link != null) v.addView(btn("Deconnecter") { link?.close(); link = null; diag = null; refreshStatus(); show("Connexion") })
+
+        v.addView(label("Base des calculateurs", 17f, true))
+        v.addView(label(if (base.entries.isEmpty()) "Aucune base chargee." else "${base.entries.size} fichiers calculateurs" +
+                (if (index != null) " (index pret)" else " (indexation...)"), 14f))
+        v.addView(label("Copie la base sur le telephone (ecu.zip, DDT2000data.zip, pack .json de PyRen3, ou le dossier 'ecus'), puis :", 13f))
+        v.addView(btn("Choisir un fichier (.zip / .json)") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, PICK_FILE)
+        })
+        v.addView(btn("Choisir un dossier") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_TREE) })
+        v.addView(btn("Vider la base") {
+            confirm("Base", "Retirer la base de l'appli ?") {
+                File(filesDir, "base").deleteRecursively(); prefs.edit().remove("tree").apply(); File(filesDir, "index_base.json").delete(); reloadBase()
+            }
+        })
+        v.addView(label("Sauvegardes et journal : Android/data/fr.codeur.renault/files/sauvegardes", 12f, color = Color.GRAY))
+        return ScrollView(this).apply { addView(v) }
+    }
+
+    private var pendingBt: (() -> Unit)? = null
+
+    @SuppressLint("MissingPermission")
+    private fun pickDevice(done: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            pendingBt = { pickDevice(done) }; requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERM_BT); return
+        }
+        val ad = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (ad == null || !ad.isEnabled) { msg("Bluetooth", "Active le Bluetooth du telephone."); return }
+        val devs = ad.bondedDevices.toList().sortedByDescending { (it.name ?: "").uppercase().let { n -> n.contains("OBDLINK") || n.contains("OBD") || n.contains("ELM") } }
+        if (devs.isEmpty()) { msg("Bluetooth", "Aucun appareil appaire. Appaire l'OBDLink LX dans les reglages Bluetooth."); return }
+        AlertDialog.Builder(this).setTitle("Boitier OBD").setItems(devs.map { "${it.name ?: "?"}\n${it.address}" }.toTypedArray()) { _, i ->
+            prefs.edit().putString("bt_addr", devs[i].address).putString("bt_name", devs[i].name ?: devs[i].address).apply(); done()
+        }.show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERM_BT) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) pendingBt?.invoke()
+            else msg("Bluetooth", "Sans l'autorisation 'Appareils a proximite', l'appli ne peut pas parler a l'OBDLink.")
+            pendingBt = null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connect(sim: Boolean) {
+        if (!sim) {
+            if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                pendingBt = { connect(false) }; requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), PERM_BT); return
+            }
+            if (prefs.getString("bt_addr", null) == null) { pickDevice { connect(false) }; return }
+        }
+        link?.close(); link = null; diag = null
+        run({
+            if (sim) FakeElm { log(it) } else {
+                val ad = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+                ad.cancelDiscovery()
+                BtElm(ad.getRemoteDevice(prefs.getString("bt_addr", null)), { log(it) })
+            }
+        }) { l -> link = l; diag = Diag(l, backupDir) { log(it) }; refreshStatus(); show("Connexion") }
+    }
+
+    // ======================= onglet Scan =======================
+    private fun tabScan(): View {
+        val v = vbox()
+        val only = CheckBox(this).apply { text = "Seulement le projet du vehicule (${profiles.projet(curProfile()).ifEmpty { "aucun code" }})"; isChecked = prefs.getBoolean("only_proj", true)
+            setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean("only_proj", b).apply() } }
+        v.addView(btn("SCANNER LES CALCULATEURS", true) { doScan() })
+        v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Defauts de tous") { scanDtcs() }))
+        v.addView(only)
+        v.addView(label("Vert = version exacte, orange = proche, rouge = meme adresse seulement. Touche une ligne pour charger le calculateur.", 12f))
+        val col = mapOf("exact" to Color.parseColor("#1B5E20"), "proche" to Color.parseColor("#E65100"), "adresse" to Color.parseColor("#B00020"))
+        v.fill(listView(scanRes.map {
+            Line("${it.name}  (${it.tx}/${it.rx})${if (it.dtcs.isNotEmpty()) "  - defauts : ${it.dtcs}" else ""}\n${it.ident.supplier} ${it.ident.soft} ${it.ident.version}\n-> ${it.file.ifEmpty { "(aucun fichier)" }}  [${it.match}]", col[it.match] ?: Color.BLACK)
+        }) { i ->
+            val r = scanRes[i]
+            if (r.file.isEmpty()) msg("Scan", "Aucun fichier de la base ne correspond.")
+            else { if (r.match != "exact" && r.files.size > 1) log("Fichiers possibles pour ${r.name} : ${r.files.joinToString(", ")}"); loadEcu(r.file) { show("Config") } }
+        })
+        return v
+    }
+
+    private fun doScan() {
+        if (!needLink()) return
+        if (base.entries.isEmpty()) { msg("Base", "Choisis d'abord la base (onglet Connexion)."); return }
+        stopScan = false
+        val pj = if (prefs.getBoolean("only_proj", true)) profiles.projet(curProfile()) else ""
+        run({
+            val idx = index ?: Scanner.buildIndex(base, File(filesDir, "index_base.json"), { log(it) }).also { index = it }
+            Scanner.scan(link!!, idx, pj, { log(it) }) { stopScan }
+        }) { res ->
+            scanRes = res
+            runCatching {
+                backupDir.mkdirs()
+                File(backupDir, "scan_${System.currentTimeMillis()}.txt").writeText(res.joinToString("\n") { "${it.name};${it.tx}/${it.rx};${it.ident.supplier};${it.ident.soft};${it.ident.version};${it.file};${it.match}" })
+            }
+            show("Scan")
+        }
+    }
+
+    private fun scanDtcs() {
+        if (!needLink() || scanRes.isEmpty()) { if (diag != null) msg("Scan", "Fais d'abord un scan."); return }
+        run({
+            for (r in scanRes) {
+                val e = base.find(r.file) ?: continue
+                try {
+                    val d = diag!!.readDtcs(base.loadEcu(e)); r.dtcs = d.size.toString()
+                    d.forEach { log("  ${r.name} : ${it.text} ${if (it.present) "PRESENT" else "memorise"}") }
+                } catch (x: Exception) { r.dtcs = "?"; log("  ${r.name} : ${x.message}") }
+            }
+        }) { show("Scan") }
+    }
+
+    private fun loadEcu(file: String, after: () -> Unit = {}) {
+        val e = base.find(file) ?: run { msg("Base", "$file introuvable dans la base"); return }
+        run({ base.loadEcu(e) }) { x ->
+            ecu = x; params = x.configParams(); values.clear()
+            log("Calculateur charge : ${x.name} - ${params.size} parametres modifiables"); refreshStatus(); after()
+        }
+    }
+
+    // ======================= onglet Assistant =======================
+    private fun tabAssistant(): View {
+        val v = vbox()
+        v.addView(label("Codage a faire :", 15f, true))
+        val sp = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("(choisir)") + codages.map { it.nom })
+            setSelection(curCodage?.let { codages.indexOf(it) + 1 } ?: 0)
+        }
+        v.addView(sp)
+        val info = label(curCodage?.let { "${it.conseil}\nCalculateurs : ${it.calculateurs.joinToString(", ")}\nBouton : ${it.bouton}" }
+            ?: "1. Scan.  2. Choisis un codage.  3. Chercher.", 13f)
+        v.addView(info)
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, w: View?, pos: Int, id: Long) {
+                val c = if (pos == 0) null else codages[pos - 1]
+                if (c !== curCodage) { curCodage = c; asRows = listOf(); show("Assistant") }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        v.addView(scrollRow(btn("Chercher") { asSearch() }, btn("Sauvegarder") { asBackup() }, btn("Lire valeurs") { asRead() }))
+        val holder = FrameLayout(this)
+        fun fillList(filt: String) {
+            holder.removeAllViews()
+            val rows = asRows.withIndex().filter { filt.isEmpty() || Txt.matches(it.value.p.name, filt) }
+            holder.addView(listView(rows.map { Line("${it.value.p.name}\n   ${it.value.type} (${it.value.ecu.name}) = ${it.value.v.ifEmpty { "non lu" }}") }) { i ->
+                valueDialog(rows[i].value.ecu, rows[i].value.p.name, curCodage?.bouton, curCodage?.conseil ?: "") { nv -> rows[i].value.v = nv; fillList(filt) }
+            })
+        }
+        v.addView(edit("Filtrer (ex : vitesse|langue)") { fillList(it) })
+        v.fill(holder); fillList("")
+        return v
+    }
+
+    private fun asSearch() {
+        val c = curCodage ?: run { msg("Assistant", "Choisis un codage."); return }
+        if (scanRes.isEmpty()) { msg("Assistant", "Fais d'abord un scan : l'assistant cherche dans les calculateurs presents sur la voiture."); return }
+        run({
+            val (t, missing) = Assistant.targets(c, types, scanRes)
+            val rows = ArrayList<Row>()
+            for ((typ, r) in t) {
+                val e = base.find(r.file) ?: continue
+                val x = base.loadEcu(e)
+                val ps = x.configParams().filter { Txt.matches(it.name, c.parametres) }
+                log("  $typ (${x.filename}) : ${ps.size} parametre(s)")
+                ps.forEach { rows.add(Row(typ, x, it)) }
+            }
+            missing.forEach { log("  $it : aucun calculateur de ce type dans le scan") }
+            rows
+        }) { rows ->
+            asRows = rows; log("Assistant \"${c.nom}\" : ${rows.size} parametre(s)"); show("Assistant")
+            if (rows.isEmpty()) msg("Assistant", "Aucun parametre trouve. Option absente sur ce vehicule, ou noms differents : cherche dans l'onglet Config.")
+        }
+    }
+
+    private fun asRead() {
+        if (!needLink() || asRows.isEmpty()) return
+        run({ asRows.groupBy { it.ecu }.forEach { (e, rs) -> val vals = diag!!.readParams(e, rs.map { it.p }); rs.forEach { it.v = vals[it.p.name] ?: "" } } }) { show("Assistant") }
+    }
+
+    private fun asBackup() {
+        if (!needLink() || asRows.isEmpty()) return
+        val ecus = asRows.map { it.ecu }.distinct()
+        run({ ecus.map { diag!!.backup(it, "assistant").name } }) { msg("Sauvegarde", "${it.size} calculateur(s) sauvegarde(s) :\n${it.joinToString("\n")}") }
+    }
+
+    /** Choix d'une valeur pour un parametre, puis Ecrire / Ajouter au bouton. */
+    private fun valueDialog(x: Ecu, pname: String, button: String?, desc: String, onWritten: (String) -> Unit) {
+        val d = x.data[pname] ?: return
+        val choices = d.lists.values.toList()
+        fun act(value: String) {
+            val opts = arrayOf("ECRIRE maintenant dans ${x.name}", "Ajouter au bouton rapide" + (button?.let { " \"$it\"" } ?: "..."))
+            AlertDialog.Builder(this).setTitle("$pname = $value").setItems(opts) { _, w ->
+                if (w == 0) {
+                    if (!needLink()) return@setItems
+                    confirm("Confirmer", "Ecrire dans ${x.name} :\n\n$pname = $value\n\n(le bloc est relu et note avant)") {
+                        run({ diag!!.writeParam(x, pname, value) }) { r -> onWritten(r.second); values[pname] = r.second; msg("OK", "$pname\navant : ${r.first}\napres : ${r.second}") }
+                    }
+                } else chooseButton(button) { b ->
+                    val n = profiles.addStep(curProfile(), b, desc, x.filename, pname, value)
+                    log("Bouton \"$b\" (${curProfile()}) : $pname = $value [$n etape(s)]")
+                    Toast.makeText(this, "Ajoute au bouton \"$b\"", Toast.LENGTH_SHORT).show()
+                }
+            }.show()
+        }
+        if (choices.isNotEmpty()) AlertDialog.Builder(this).setTitle(pname).setItems(choices.toTypedArray()) { _, i -> act(choices[i]) }.show()
+        else {
+            val ed = EditText(this).apply { hint = if (d.scaled) "valeur ${d.unit}" else "valeur hexa" }
+            AlertDialog.Builder(this).setTitle(pname).setView(ed).setPositiveButton("OK") { _, _ -> if (ed.text.isNotEmpty()) act(ed.text.toString()) }.setNegativeButton("Annuler", null).show()
+        }
+    }
+
+    private fun chooseButton(preset: String?, done: (String) -> Unit) {
+        if (preset != null) { done(preset); return }
+        val arr = profiles.load(curProfile()).getJSONArray("boutons")
+        val names = (0 until arr.length()).map { arr.getJSONObject(it).getString("nom") }
+        AlertDialog.Builder(this).setTitle("Bouton (${curProfile()})").setItems((names + "+ Nouveau bouton...").toTypedArray()) { _, i ->
+            if (i < names.size) done(names[i]) else {
+                val ed = EditText(this)
+                AlertDialog.Builder(this).setTitle("Nom du bouton").setView(ed).setPositiveButton("OK") { _, _ -> if (ed.text.isNotBlank()) done(ed.text.toString().trim()) }.show()
+            }
+        }.show()
+    }
+
+    // ======================= onglet Calculateur =======================
+    private fun tabCalculateur(): View {
+        val v = vbox()
+        v.addView(scrollRow(btn("Lire defauts") { readDtcs() }, btn("Effacer defauts") { clearDtcs() },
+            btn("Sauvegarder tout") { if (needEcu()) run({ diag!!.backup(ecu!!).name }) { msg("Sauvegarde", it) } },
+            btn("Restaurer...") { restore() }))
+        v.addView(label("Ou choisis un fichier de la base (meme fichier que PyRen) :", 13f))
+        val holder = FrameLayout(this)
+        fun fill(s: String) {
+            holder.removeAllViews()
+            val pj = if (prefs.getBoolean("only_proj", true)) profiles.projet(curProfile()) else ""
+            val keep = if (pj.isNotEmpty() && index != null) Scanner.filterProject(index!!, pj) {}.keys else null
+            val files = base.entries.filter { (keep == null || it.name in keep) && Txt.matches(it.name, s) }.take(3000)
+            holder.addView(listView(files.map { Line(it.name) }) { i -> loadEcu(files[i].name) { show("Config") } })
+        }
+        v.addView(edit("Rechercher (ex : UCH|BCM, TDB, IVI, UPA)") { fill(it) })
+        v.fill(holder); fill("")
+        return v
+    }
+
+    private fun readDtcs() {
+        if (!needEcu()) return
+        run({ diag!!.readDtcs(ecu!!) }) { d ->
+            d.forEach { log("   ${it.text} (brut ${it.raw}, statut ${it.status}) ${if (it.present) "PRESENT" else "memorise"}") }
+            msg("Defauts ${ecu!!.name}", if (d.isEmpty()) "Aucun defaut" else d.joinToString("\n") { "${it.text}  ${if (it.present) "PRESENT" else "memorise"}" })
+        }
+    }
+
+    private fun clearDtcs() { if (needEcu()) confirm("Effacer", "Effacer les defauts de ${ecu!!.name} ?") { run({ diag!!.clearDtcs(ecu!!) }) { readDtcs() } } }
+
+    private fun restore() {
+        if (!needEcu()) return
+        val files = (backupDir.listFiles() ?: arrayOf()).filter { it.name.endsWith(".json") }.sortedByDescending { it.lastModified() }
+        if (files.isEmpty()) { msg("Restaurer", "Aucune sauvegarde."); return }
+        AlertDialog.Builder(this).setTitle("Sauvegarde a restaurer").setItems(files.map { it.name }.toTypedArray()) { _, i ->
+            confirm("Restaurer", "Reecrire la configuration de ${ecu!!.name} depuis\n${files[i].name} ?") {
+                run({ diag!!.restore(ecu!!, files[i]) }) { n -> msg("Restauration", "$n bloc(s) restaure(s).") }
+            }
+        }.show()
+    }
+
+    // ======================= onglet Config =======================
+    private var cfgFilter = ""
+    private fun tabConfig(): View {
+        val v = vbox()
+        val holder = FrameLayout(this)
+        lateinit var ed: EditText
+        fun fill(s: String) {
+            cfgFilter = s; holder.removeAllViews()
+            val ps = params.filter { Txt.matches(it.name, s) }
+            holder.addView(listView(ps.map { Line("${it.name}\n   = ${values[it.name] ?: "non lu"}") }) { i ->
+                valueDialog(ecu!!, ps[i].name, null, "") { nv -> values[ps[i].name] = nv; fill(cfgFilter) }
+            })
+        }
+        val quick = linkedMapOf(
+            "Parking" to "park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc",
+            "Angle mort" to "angle mort|angles morts|blind|bsw|bsd|bsm|sbsa|bswa|dead angle|surveillance angle|alerte angle|lateral|side",
+            "CarPlay" to "carplay|car play|android|projection|smartphone|replication|mirror|wifi|wi-fi|wireless|sans fil|apple",
+            "Ambiance" to "ambiance|ambiant|ambient|ambiente|mood|multi-sense|multisense|eclairage interieur|led interieur|couleur|colour|color",
+            "Ecran" to "ecran|afficheur|display|pouce|inch", "Tout" to "")
+        v.addView(scrollRow(*(listOf(btn("Lire valeurs") {
+            if (needEcu()) { val sel = params.filter { Txt.matches(it.name, cfgFilter) }; run({ diag!!.readParams(ecu!!, sel) }) { values.putAll(it); fill(cfgFilter) } }
+        }) + quick.map { (k, f) -> btn(k) { ed.setText(f) } }).toTypedArray()))
+        ed = edit("Filtrer les parametres") { fill(it) }
+        v.addView(ed)
+        if (ecu == null) v.addView(label("Aucun calculateur charge.", 14f))
+        v.fill(holder); ed.setText(cfgFilter); fill(cfgFilter)
+        return v
+    }
+
+    // ======================= onglet Boutons =======================
+    private fun tabBoutons(): View {
+        val v = vbox()
+        val names = profiles.list()
+        val cur = curProfile()
+        v.addView(label("Vehicule :", 15f, true))
+        v.addView(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
+            setSelection(maxOf(0, names.indexOf(cur)))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, w: View?, pos: Int, id: Long) {
+                    if (names[pos] != curProfile()) { prefs.edit().putString("profil", names[pos]).apply(); refreshStatus(); show("Boutons") }
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        })
+        val pj = edit("Code projet (ex : XJA, XJI)").apply { setText(profiles.projet(cur)) }
+        v.addView(hbox().apply {
+            addView(label("Code projet : ")); addView(pj, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(btn("OK") { val js = profiles.load(cur); js.put("projet", pj.text.toString().trim().uppercase()); profiles.save(cur, js); refreshStatus(); log("Code projet $cur : ${js.optString("projet")}") })
+        })
+        v.addView(scrollRow(btn("Nouveau vehicule") { newProfile() }, btn("Importer un profil (PC)") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, PICK_PROFILE)
+        }))
+        val clear = CheckBox(this).apply { text = "Effacer les defauts apres codage"; isChecked = true }
+        v.addView(clear)
+        val arr = profiles.load(cur).getJSONArray("boutons")
+        for (i in 0 until arr.length()) {
+            val b = arr.getJSONObject(i)
+            val ready = Profiles.ready(b)
+            val steps = b.optJSONArray("etapes")
+            v.addView(btn(b.getString("nom"), true) { runRecipe(b, clear.isChecked) }.apply { isEnabled = ready })
+            v.addView(label(b.optString("description") + "\n" + if (ready) (0 until steps!!.length()).joinToString("\n") {
+                val s = steps.getJSONObject(it); "  - ${s.optString("fichier")} : ${s.optString("parametre")} = ${s.optString("valeur")}"
+            } else "  (a completer depuis l'Assistant ou l'onglet Config)", 12f))
+        }
+        return ScrollView(this).apply { addView(v) }
+    }
+
+    private fun newProfile() {
+        val box = vbox(); val n = EditText(this).apply { hint = "Nom (ex : Captur 2 2021)" }; val p = EditText(this).apply { hint = "Code projet (ex : XJB)" }
+        box.addView(n); box.addView(p)
+        AlertDialog.Builder(this).setTitle("Nouveau vehicule").setView(box).setPositiveButton("Creer") { _, _ ->
+            val nom = n.text.toString().trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
+            if (nom.isNotEmpty()) {
+                if (!profiles.file(nom).exists()) profiles.save(nom, JSONObject().put("projet", p.text.toString().trim().uppercase()).put("boutons", org.json.JSONArray()))
+                prefs.edit().putString("profil", nom).apply(); refreshStatus(); show("Boutons")
+            }
+        }.setNegativeButton("Annuler", null).show()
+    }
+
+    private fun runRecipe(b: JSONObject, clearAfter: Boolean) {
+        if (!needLink()) return
+        val st = b.getJSONArray("etapes")
+        val detail = (0 until st.length()).joinToString("\n") { "- ${st.getJSONObject(it).optString("parametre")} = ${st.getJSONObject(it).optString("valeur")}" }
+        confirm(b.getString("nom"), "$detail\n\nUne sauvegarde complete sera faite avant. Continuer ?") {
+            run({
+                val ecus = LinkedHashMap<String, Ecu>()
+                for (i in 0 until st.length()) {
+                    val s = st.getJSONObject(i)
+                    val e = base.find(s.getString("fichier")) ?: throw ElmError("Fichier ${s.getString("fichier")} introuvable dans la base")
+                    val x = ecus.getOrPut(e.name) { base.loadEcu(e).also { log("Sauvegarde de securite de ${it.name}..."); diag!!.backup(it, "avant_" + b.getString("nom")) } }
+                    diag!!.writeParam(x, s.getString("parametre"), s.getString("valeur"))
+                }
+                if (clearAfter) for (x in ecus.values) runCatching { diag!!.clearDtcs(x) }.onFailure { log("Effacement defauts ${x.name} : ${it.message}") }
+            }) { msg("Termine", "\"${b.getString("nom")}\" termine.\nCoupe le contact 30 s puis remets-le.") }
+        }
+    }
+
+    // ======================= onglet Journal =======================
+    private fun tabJournal(): View {
+        val sv = ScrollView(this)
+        sv.addView(TextView(this).apply { text = logLines.joinToString("\n"); textSize = 12f; typeface = Typeface.MONOSPACE; setTextIsSelectable(true); setPadding(dp(8), dp(8), dp(8), dp(8)) })
+        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
+        return sv
+    }
+
+    override fun onDestroy() { link?.close(); base.close(); super.onDestroy() }
+}

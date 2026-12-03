@@ -1,0 +1,50 @@
+{
+  "projet": "XJA",
+  "boutons": [
+    {
+      "nom": "Cockpit 10 pouces",
+      "description": "Declare le combine numerique 10\" (tableau de bord + UCH/BCM).",
+      "etapes": []
+    },
+    {
+      "nom": "Ecran multimedia 10 pouces",
+      "description": "Declare l'ecran Easy Link 10\" (multimedia + UCH/BCM + tableau de bord).",
+      "etapes": []
+    },
+    {
+      "nom": "Activer CarPlay / Android Auto sans fil",
+      "description": "Active la connexion sans fil (wifi) du telephone sur le multimedia, si le materiel et le logiciel le permettent.",
+      "etapes": []
+    },
+    {
+      "nom": "Activer eclairage d'ambiance",
+      "description": "Active l'eclairage d'ambiance (LED interieures) et son menu sur le multimedia. Les LED et leur faisceau doivent etre montes.",
+      "etapes": []
+    },
+    {
+      "nom": "Activer alarme",
+      "description": "Active l'alarme (sirene / capteurs montes).",
+      "etapes": []
+    },
+    {
+      "nom": "Vitres a la telecommande",
+      "description": "Montee / descente des vitres par appui long sur la telecommande.",
+      "etapes": []
+    },
+    {
+      "nom": "Reglages cockpit",
+      "description": "Reglages du tableau de bord (themes, animation, vitesse numerique, menus...).",
+      "etapes": []
+    },
+    {
+      "nom": "Reglages rapides dans le cockpit",
+      "description": "Menu reglages vehicule (essuie-glace auto, aides a la conduite, retros...) dans le tableau de bord.",
+      "etapes": []
+    },
+    {
+      "nom": "Radars de recul dans le cockpit",
+      "description": "Affichage des radars de stationnement dans le tableau de bord.",
+      "etapes": []
+    }
+  ]
+}

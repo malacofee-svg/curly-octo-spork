@@ -1,0 +1,55 @@
+{
+  "projet": "XJI",
+  "boutons": [
+    {
+      "nom": "Desactiver radars AVANT",
+      "description": "Supprime l'aide au stationnement avant (capteurs avant demontes ou en defaut).",
+      "etapes": []
+    },
+    {
+      "nom": "Desactiver radars AVANT + angle mort",
+      "description": "Supprime l'aide au stationnement avant ET l'alerte d'angle mort (elles utilisent les memes capteurs a ultrasons).",
+      "etapes": []
+    },
+    {
+      "nom": "Desactiver radars ARRIERE",
+      "description": "Supprime l'aide au stationnement arriere.",
+      "etapes": []
+    },
+    {
+      "nom": "Desactiver radars AVANT + ARRIERE",
+      "description": "Supprime toute l'aide au stationnement (avant et arriere).",
+      "etapes": []
+    },
+    {
+      "nom": "Activer CarPlay / Android Auto sans fil",
+      "description": "Active la connexion sans fil (wifi) du telephone sur le multimedia, si le materiel et le logiciel le permettent.",
+      "etapes": []
+    },
+    {
+      "nom": "Activer eclairage d'ambiance",
+      "description": "Active l'eclairage d'ambiance (LED interieures) et son menu sur le multimedia. Les LED et leur faisceau doivent etre montes.",
+      "etapes": []
+    },
+    {
+      "nom": "Activer alarme",
+      "description": "Active l'alarme (sirene / capteurs montes).",
+      "etapes": []
+    },
+    {
+      "nom": "Vitres a la telecommande",
+      "description": "Montee / descente des vitres par appui long sur la telecommande.",
+      "etapes": []
+    },
+    {
+      "nom": "Reglages rapides dans le cockpit",
+      "description": "Menu reglages vehicule (essuie-glace auto, aides a la conduite, retros...) dans le tableau de bord.",
+      "etapes": []
+    },
+    {
+      "nom": "Radars de recul dans le cockpit",
+      "description": "Affichage des radars de stationnement dans le tableau de bord.",
+      "etapes": []
+    }
+  ]
+}

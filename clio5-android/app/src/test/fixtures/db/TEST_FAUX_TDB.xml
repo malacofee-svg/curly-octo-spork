@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<ECU xmlns="http://www-diag.renault.com/2002/ECU">
+ <Target Name="TDB TEST">
+  <CAN BaudRate="500000"><SendId><CANId Value="1859"/></SendId><ReceiveId><CANId Value="1891"/></ReceiveId></CAN>
+ </Target>
+ <Datas>
+  <Data Name="Type ecran"><Bits count="2"><List><Item Value="0" Text="7 pouces"/><Item Value="1" Text="10 pouces"/><Item Value="2" Text="Sans"/></List></Bits></Data>
+  <Data Name="Option X"><Bits count="1"><List><Item Value="0" Text="Non"/><Item Value="1" Text="Oui"/></List></Bits></Data>
+  <Data Name="Seuil"><Bits count="16"><Scaled Step="0.5" Unit="km"/></Bits></Data>
+ </Datas>
+ <Requests Endian="Big">
+  <Request Name="Lecture config 2101"><Sent><SentBytes>222101</SentBytes></Sent>
+   <Received MinBytes="6"><DataItem Name="Type ecran" FirstByte="4" BitOffset="2"/><DataItem Name="Option X" FirstByte="4" BitOffset="7"/><DataItem Name="Seuil" FirstByte="5"/></Received></Request>
+  <Request Name="Ecriture config 2101"><Sent><SentBytes>2E2101000000</SentBytes>
+   <DataItem Name="Type ecran" FirstByte="4" BitOffset="2"/><DataItem Name="Option X" FirstByte="4" BitOffset="7"/><DataItem Name="Seuil" FirstByte="5"/></Sent></Request>
+ </Requests>
+</ECU>
