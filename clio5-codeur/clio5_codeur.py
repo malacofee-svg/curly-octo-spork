@@ -1102,6 +1102,20 @@ class App(tk.Tk):
             ttk.Button(row3, text=txt, command=lambda c=cmd: (self.xp_cmd.set(c), self.xp_send())).pack(side='left', padx=2)
         ttk.Button(row3, text='Lire tout le bloc 2020->2030', command=self.xp_scan_dids).pack(side='left', padx=8)
 
+        row4 = ttk.Frame(f)
+        row4.pack(fill='x', pady=2)
+        ttk.Label(row4, text='Parking Sonar 74E :').pack(side='left')
+        ttk.Button(row4, text='Lire les capteurs (22 200F)',
+                   command=lambda: (self.xp_cmd.set('22200F'), self.xp_send())).pack(side='left', padx=2)
+        ttk.Button(row4, text='Avant OFF + 4 arriere (2E 200F 6C 00)',
+                   command=lambda: (self.xp_cmd.set('2E200F6C00'), self.xp_send())).pack(side='left', padx=2)
+        ttk.Button(row4, text="Remettre d'origine (6 av + 6 arr : 2E 200F EE EE)",
+                   command=lambda: (self.xp_cmd.set('2E200FEEEE'), self.xp_send())).pack(side='left', padx=2)
+        ttk.Label(f, foreground='#070', justify='left',
+                  text="Capteurs (DID 200F) : octet1 = arriere, octet2 = avant. "
+                       "Valeurs : 00 = aucun, 6C = UPA 4 capteurs, 82 = coins seulement, EE = les 6. "
+                       "Ta Sandero : 2E 200F 6C 00 (4 arriere + avant coupes).").pack(fill='x', pady=(4, 0))
+
         ttk.Label(f, foreground='#036', justify='left',
                   text="Pour lire un reglage : 22 + DID (ex 22 2021). Pour l'ecrire : 2E + DID + valeur "
                        "(ex 2E 2021 01, comme DDT4All).").pack(fill='x', pady=(6, 2))
