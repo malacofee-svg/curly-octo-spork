@@ -84,10 +84,14 @@ class Elm:
         """Selectionne le calculateur (identifiants CAN emission/reception)."""
         if self.cur_tx == (tx, rx):
             return
-        self.at('ATSP6' if baudrate != 250000 else 'ATSP8')
-        for c in ('ATE0', 'ATH0', 'ATS0', 'ATAL', 'ATCAF0',
-                  'ATSH ' + tx, 'ATCRA ' + rx,
-                  'ATFCSH ' + tx, 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1'):
+        if len(tx) > 3:  # identifiant CAN 29 bits (ex : 18DA..F1)
+            self.at('ATSP7' if baudrate != 250000 else 'ATSP9')
+            hdr = ['ATCP ' + tx[:2], 'ATSH ' + tx[2:]]
+        else:
+            self.at('ATSP6' if baudrate != 250000 else 'ATSP8')
+            hdr = ['ATSH ' + tx]
+        for c in ['ATE0', 'ATH0', 'ATS0', 'ATAL', 'ATCAF0'] + hdr + ['ATCRA ' + rx,
+                  'ATFCSH ' + tx, 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1']:
             self.at(c)
         self.cur_tx = (tx, rx)
 
@@ -150,6 +154,8 @@ class Elm:
 
 class FakeElm:
     """Simulation pour tester le logiciel sans voiture (memoire de config fictive)."""
+    IDENT = {'22F1A0': '04', '22F18A': b'SIMULATION'.hex().upper(),
+             '22F194': b'SOFT0001'.hex().upper(), '22F195': b'V001'.hex().upper()}
 
     def __init__(self, log=print):
         self.log = log
@@ -171,6 +177,8 @@ class FakeElm:
             return '50' + c[2:4] + '003201F4'
         if c.startswith('3E'):
             return '7E00'
+        if c in self.IDENT:
+            return '62' + c[2:6] + self.IDENT[c]
         if c.startswith('22'):
             did = c[2:6]
             if did not in self.mem:

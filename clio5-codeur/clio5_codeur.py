@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 import diag as dg
+import scan as sc
 from ddt import Ecu, index_database
 from elm import Elm, FakeElm, ElmError, list_ports
 
@@ -22,6 +23,9 @@ PROFILES_DIR = os.path.join(HERE, 'profils')
 
 # Mots-cles pour retrouver vite les parametres d'aide au stationnement dans la base
 PARKING_KEYWORDS = 'park|parking|stationnement|upa|radar|sonar|ultrason|obstacle|pdc|aide parc|aide au parc'
+
+CARPLAY_KEYWORDS = ('carplay|car play|android|projection|smartphone|replication|mirror|'
+                    'wifi|wi-fi|wireless|sans fil|apple')
 
 
 def matches(text, filt):
@@ -76,6 +80,7 @@ class App(tk.Tk):
         nb.pack(fill='both', expand=True, padx=6, pady=(0, 4))
         self.nb = nb
         self._tab_connexion(nb)
+        self._tab_scan(nb)
         self._tab_calculateur(nb)
         self._tab_config(nb)
         self._tab_boutons(nb)
@@ -240,10 +245,116 @@ class App(tk.Tk):
             self.filter_files()
         self.run(lambda: index_database(d), done)
 
+    # ================= onglet scan =================
+    def _tab_scan(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='2. Scan')
+        row = ttk.Frame(f)
+        row.pack(fill='x')
+        ttk.Button(row, text='SCANNER LES CALCULATEURS', style='Big.TButton', command=self.do_scan) \
+            .pack(side='left')
+        ttk.Button(row, text='Arreter', command=lambda: setattr(self, '_stop', True)).pack(side='left', padx=6)
+        ttk.Button(row, text='Lire les defauts de tous', command=self.scan_dtcs).pack(side='left', padx=6)
+        ttk.Button(row, text='Charger le calculateur selectionne', command=self.scan_load).pack(side='left', padx=6)
+        ttk.Label(f, foreground='#555', text=(
+            "Interroge toutes les adresses connues de ta base et retrouve le bon fichier pour chaque calculateur. "
+            "Duree : 1 a 3 min (+ indexation de la base la premiere fois). Double-clic = charger.\n"
+            "Vert = version exacte trouvee, orange = version proche, rouge = seulement la meme adresse "
+            "(verifie le fichier avec PyRen)."), wraplength=940, justify='left') \
+            .pack(fill='x', pady=4)
+        cols = (('nom', 'Calculateur', 170), ('adr', 'TX/RX', 80), ('four', 'Fournisseur', 120),
+                ('log', 'Logiciel / version', 140), ('fic', 'Fichier de la base', 220),
+                ('corr', 'Correspond.', 80), ('def', 'Defauts', 60))
+        tf = ttk.Frame(f)
+        tf.pack(fill='both', expand=True)
+        self.scan_tree = ttk.Treeview(tf, columns=[c[0] for c in cols], show='headings')
+        for c, t, w in cols:
+            self.scan_tree.heading(c, text=t)
+            self.scan_tree.column(c, width=w)
+        sb = ttk.Scrollbar(tf, command=self.scan_tree.yview)
+        self.scan_tree.configure(yscrollcommand=sb.set)
+        self.scan_tree.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        self.scan_tree.bind('<Double-Button-1>', lambda e: self.scan_load())
+        self.scan_tree.tag_configure('exact', foreground='#070')
+        self.scan_tree.tag_configure('proche', foreground='#a60')
+        self.scan_tree.tag_configure('adresse', foreground='#b00')
+        self.scan_res = []
+        self._stop = False
+
+    def _fill_scan(self):
+        self.scan_tree.delete(*self.scan_tree.get_children())
+        for i, r in enumerate(self.scan_res):
+            self.scan_tree.insert('', 'end', iid=str(i), tags=(r['correspondance'],), values=(
+                r['nom'], '%s/%s' % (r['tx'], r['rx']), r['fournisseur'],
+                '%s %s' % (r['logiciel'], r['version']), r['fichier'] or '(aucun)',
+                r['correspondance'], r.get('defauts', '')))
+
+    def do_scan(self):
+        if not self.need_link():
+            return
+        if not self.db_files:
+            messagebox.showwarning('Base', "Choisis d'abord le dossier de la base (onglet Connexion).")
+            return
+        self._stop = False
+        cache = os.path.join(HERE, 'index_base.json')
+
+        def job():
+            idx = sc.build_index(self.db_files, cache, self.log)
+            return sc.scan(self.link, idx, self.log, lambda: self._stop)
+
+        def done(res):
+            self.scan_res = res
+            self._fill_scan()
+            stamp = __import__('datetime').datetime.now().strftime('%Y%m%d_%H%M%S')
+            os.makedirs(dg.BACKUP_DIR, exist_ok=True)
+            p = os.path.join(dg.BACKUP_DIR, 'scan_%s.json' % stamp)
+            with open(p, 'w', encoding='utf-8') as fh:
+                json.dump(res, fh, indent=1, ensure_ascii=False)
+            self.log('Resultat du scan enregistre : %s' % p)
+        self.run(job, done)
+
+    def scan_load(self):
+        sel = self.scan_tree.selection()
+        if not sel:
+            messagebox.showinfo('Scan', 'Selectionne un calculateur dans la liste.')
+            return
+        r = self.scan_res[int(sel[0])]
+        if not r['fichier']:
+            messagebox.showwarning('Scan', "Aucun fichier de la base ne correspond a ce calculateur.")
+            return
+        if r['correspondance'] != 'exact' and len(r['fichiers']) > 1:
+            self.log('Correspondance "%s" : fichiers possibles pour %s : %s'
+                     % (r['correspondance'], r['nom'], ', '.join(r['fichiers'])))
+        self.search.set(r['fichier'])
+        self.load_path(self.find_file(r['fichier']))
+        self.nb.select(2)
+
+    def scan_dtcs(self):
+        if not self.need_link() or not self.scan_res:
+            if self.diag is not None:
+                messagebox.showinfo('Scan', 'Fais d\'abord un scan.')
+            return
+
+        def job():
+            for r in self.scan_res:
+                path = self.find_file(r['fichier']) if r['fichier'] else None
+                if not path:
+                    continue
+                try:
+                    d = self.diag.read_dtcs(Ecu(path))
+                    r['defauts'] = str(len(d))
+                    for txt, raw, etat, st in d:
+                        self.log('  %s : %s %s' % (r['nom'], txt, etat))
+                except ElmError as e:
+                    r['defauts'] = '?'
+                    self.log('  %s : %s' % (r['nom'], e))
+        self.run(job, lambda x: self._fill_scan())
+
     # ================= onglet calculateur =================
     def _tab_calculateur(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='2. Calculateur')
+        nb.add(f, text='3. Calculateur')
         left = ttk.Frame(f)
         left.pack(side='left', fill='both', expand=True)
         row = ttk.Frame(left)
@@ -293,8 +404,9 @@ class App(tk.Tk):
         if not sel:
             messagebox.showinfo('Choix', 'Selectionne un fichier dans la liste.')
             return
-        path = self._shown[sel[0]]
+        self.load_path(self._shown[sel[0]])
 
+    def load_path(self, path):
         def done(ecu):
             self.ecu = ecu
             self.params = ecu.config_params()
@@ -345,7 +457,7 @@ class App(tk.Tk):
     # ================= onglet configuration =================
     def _tab_config(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='3. Configuration')
+        nb.add(f, text='4. Configuration')
         row = ttk.Frame(f)
         row.pack(fill='x')
         ttk.Label(row, text='Filtre :').pack(side='left')
@@ -354,6 +466,8 @@ class App(tk.Tk):
         ttk.Entry(row, textvariable=self.pfilter, width=35).pack(side='left', padx=4)
         ttk.Button(row, text='Lire les valeurs actuelles', command=self.read_values).pack(side='left', padx=8)
         ttk.Button(row, text='Aide au stationnement', command=lambda: self.pfilter.set(PARKING_KEYWORDS)) \
+            .pack(side='left', padx=2)
+        ttk.Button(row, text='CarPlay / Android Auto', command=lambda: self.pfilter.set(CARPLAY_KEYWORDS)) \
             .pack(side='left', padx=2)
         ttk.Button(row, text='Ecran / afficheur', command=lambda: self.pfilter.set('ecran|afficheur|display|pouce|inch')) \
             .pack(side='left', padx=2)
@@ -467,7 +581,7 @@ class App(tk.Tk):
     # ================= onglet boutons rapides =================
     def _tab_boutons(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='4. Boutons rapides')
+        nb.add(f, text='5. Boutons rapides')
         top = ttk.Frame(f)
         top.pack(fill='x')
         ttk.Label(top, text='Vehicule :', style='Head.TLabel').pack(side='left')

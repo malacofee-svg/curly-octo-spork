@@ -9,6 +9,11 @@
       "nom": "Ecran multimedia 10 pouces",
       "description": "Declare l'ecran Easy Link 10\" (multimedia + UCH/BCM + tableau de bord).",
       "etapes": []
+    },
+    {
+      "nom": "Activer CarPlay / Android Auto sans fil",
+      "description": "Active la connexion sans fil (wifi) du telephone sur le multimedia, si le materiel et le logiciel le permettent.",
+      "etapes": []
     }
   ]
 }

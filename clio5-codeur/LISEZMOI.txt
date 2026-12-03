@@ -14,6 +14,11 @@ UTILISATION
 1. Onglet "Connexion" : choisir le port COM, cliquer Connecter.
    Choisir le dossier de la base calculateurs (le dossier des fichiers .xml de ta base
    PyRen / DDT2000, souvent "ecus" ou "ddtecus"). Si ta base est un ecu.zip, dezippe-le d'abord.
+1b. Onglet "Scan" : SCANNER LES CALCULATEURS. Le logiciel interroge toutes les adresses
+   connues de ta base, lit l'identification (fournisseur, logiciel, version) et retrouve le
+   bon fichier. Vert = version exacte, orange = proche, rouge = meme adresse seulement.
+   "Lire les defauts de tous" fait le tour complet des defauts. Double-clic = charger.
+   (La 1re fois, l'indexation de la base peut prendre 1 a 2 minutes, ensuite c'est garde.)
 2. Onglet "Calculateur" : chercher le fichier du calculateur (le MEME que PyRen utilise
    pour ta voiture), double-clic pour le charger.
    -> Lire les defauts / Effacer les defauts / Sauvegarder toute la config.
@@ -45,6 +50,16 @@ SECURITE
   valeur actuelle et ne change QUE le parametre choisi.
 - Sauvegardes et journal des ecritures : dossier "sauvegardes".
 - En cas de souci : onglet Calculateur > "Restaurer une sauvegarde...".
+
+ACTIVER CARPLAY / ANDROID AUTO SANS FIL
+1. Scan, puis charger le calculateur MULTIMEDIA (Easy Link / Media Display).
+   SAUVEGARDER TOUTE LA CONFIG.
+2. Onglet Configuration : bouton "CarPlay / Android Auto", puis "Lire les valeurs actuelles".
+3. Choisir le parametre sans fil / wifi, valeur "Avec" / "Oui" / "Active",
+   "Ajouter a un bouton rapide..." -> "Activer CarPlay / Android Auto sans fil".
+4. Couper le contact 1 min (le multimedia redemarre), reconnecter le telephone.
+   ATTENTION : le sans-fil ne marche que si le multimedia a le materiel wifi et une version
+   de logiciel qui le gere. Sinon l'option ne sert a rien (ou le parametre n'existe pas).
 
 LIMITES
 - Calculateurs CAN uniquement (c'est le cas sur Clio 5).
