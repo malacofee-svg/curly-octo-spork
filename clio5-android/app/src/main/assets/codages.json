@@ -68,15 +68,13 @@
       "conseil": "Pages de l'ordinateur de bord, menus ADAS, alertes, indicateur d'entretien / pression des pneus."
     },
     {
-      "nom": "Cockpit : reglages rapides vehicule (essuie-glace auto, aides a la conduite, retros...)",
+      "nom": "Cockpit : menus REGLAGES du compteur (afficher menu...)",
       "calculateurs": [
-        "Tableau de bord",
-        "UCH / BCM (habitacle)",
-        "Multimedia"
+        "Tableau de bord"
       ],
-      "parametres": "reglage|reglages|setting|settings|personnalisation|personalisation|personalization|personnalis|customi|parametrage|parametres vehicule|menu vehicule|vehicle menu|menu vehicle|vehicle setting|quick|rapide|raccourci|shortcut|ihm|hmi|maitre|master|essuie|essuyage|wiper|pluie|rain|aide a la conduite|aides a la conduite|driving aid|adas|retro|mirror|rabattement|folding|eclairage auto|feux auto|auto light",
+      "parametres": "menu|affichage menu|afficher menu|display menu|menu display|show menu|menu reglage|reglages|setting|personnalis|personaliz|customi",
       "bouton": "Reglages rapides dans le cockpit",
-      "conseil": "Fait apparaitre dans le tableau de bord le menu des reglages vehicule (essuie-glace auto, aides a la conduite, retroviseurs...) qu'on a normalement sur l'ecran 7 pouces. Sur le TABLEAU DE BORD : presence du menu reglages / personnalisation. Sur l'UCH (et parfois le multimedia) : quel afficheur gere la personnalisation (TDB ou multimedia). Le menu se pilote ensuite avec les touches du volant."
+      "conseil": "Menu REGLAGES du compteur (touches du volant). Il a plusieurs rubriques : Tableau de bord, Vehicule, Aides parking, Aides conduite... et d'autres selon le codage. Dans la configuration du TABLEAU DE BORD, cherche les parametres du type 'afficher menu' / 'display menu' (francais ou anglais). Fais 'Lire valeurs' : chaque menu affiche sa valeur actuelle. Note ce qui est sur Non / Absent avant de changer quoi que ce soit."
     },
     {
       "nom": "Cockpit : affichage des radars de recul (aide au parking)",
