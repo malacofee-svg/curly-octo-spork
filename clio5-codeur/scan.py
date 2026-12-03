@@ -5,6 +5,7 @@ Scan des calculateurs : interroge chaque adresse CAN connue de la base, lit l'id
 La methode d'identification reprend celle de DDT4All (GPL-3).
 """
 import json
+import time
 import os
 import re
 
@@ -80,7 +81,9 @@ def build_index(files, cache_path, log=print):
     if todo:
         log("Indexation de %d fichiers de la base (une seule fois)..." % len(todo))
     for i, p in enumerate(todo):
-        info = _ident_file(p) or {}
+        # fichier non CAN / illisible : on le note quand meme (projects vide) pour ne pas le relire a chaque lancement
+        info = _ident_file(p) or {'projects': []}
+        info.setdefault('projects', [])
         info['size'] = file_size(p)
         out[p] = info
         if i and i % 500 == 0:
@@ -207,6 +210,7 @@ def match_files(index, tx, ident):
 
 def scan(link, index, log=print, stop=lambda: False, projet=''):
     """Scanne toutes les adresses. Retourne une liste de dicts (un par calculateur qui repond)."""
+    t0 = time.time()
     if projet:
         before = len(index)
         index = filter_index(index, projet, log)
@@ -215,6 +219,18 @@ def scan(link, index, log=print, stop=lambda: False, projet=''):
     found = []
     addrs = addresses(index)
     log("Scan de %d adresses..." % len(addrs))
+    if hasattr(link, 'scan_mode'):
+        link.scan_mode(True)
+    try:
+        found = _scan_loop(link, index, addrs, log, stop, found)
+    finally:
+        if hasattr(link, 'scan_mode'):
+            link.scan_mode(False)
+    log("Scan termine : %d calculateur(s) trouve(s) en %.0f s" % (len(found), time.time() - t0))
+    return found
+
+
+def _scan_loop(link, index, addrs, log, stop, found):
     for i, (tx, rx, name) in enumerate(addrs):
         if stop():
             log("Scan interrompu")
@@ -233,5 +249,4 @@ def scan(link, index, log=print, stop=lambda: False, projet=''):
                       'fichier': best, 'fichiers': [short_name(f) for f in files[:30]]})
         log("  TROUVE %s (%s/%s) %s %s %s -> %s [%s]"
             % (name, tx, rx, ident[1], ident[2], ident[3], best or 'aucun fichier', level))
-    log("Scan termine : %d calculateur(s) trouve(s)" % len(found))
     return found

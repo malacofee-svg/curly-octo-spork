@@ -160,15 +160,17 @@ object Scanner {
         val found = ArrayList<ScanResult>()
         val addrs = addresses(index)
         log("Scan de ${addrs.size} adresses...")
-        for ((tx, rx, name) in addrs) {
+        val t0 = System.currentTimeMillis()
+        link.scanMode(true)
+        try { for ((tx, rx, name) in addrs) {
             if (stop()) { log("Scan interrompu"); break }
             val id = try { identify(link, tx, rx) } catch (e: ElmError) { log("  $tx/$rx : ${e.message}"); continue } ?: continue
             val (lvl, files) = matchFiles(index, tx, id)
             val best = files.firstOrNull() ?: ""
             found.add(ScanResult(tx, rx, name, id, lvl, best, files.take(30)))
             log("  TROUVE $name ($tx/$rx) ${id.supplier} ${id.soft} ${id.version} -> ${best.ifEmpty { "aucun fichier" }} [$lvl]")
-        }
-        log("Scan termine : ${found.size} calculateur(s)")
+        } } finally { runCatching { link.scanMode(false) } }
+        log("Scan termine : ${found.size} calculateur(s) en ${(System.currentTimeMillis() - t0) / 1000} s")
         return found
     }
 }

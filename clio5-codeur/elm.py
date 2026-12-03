@@ -113,8 +113,11 @@ class Elm:
         return r
 
     def _init(self):
-        for c in ('ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0'):
+        # reglages communs envoyes UNE fois (set_ecu n'envoie ensuite que l'adresse : scan bien plus rapide)
+        for c in ('ATE0', 'ATL0', 'ATH0', 'ATS0', 'ATSP6', 'ATAL', 'ATCAF0',
+                  'ATFCSH 7E0', 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1'):
             self.at(c)
+        self.cur_proto = 'ATSP6'
         try:
             sti = self._raw('STI', timeout=1)
             if 'STN' in sti.upper() or 'OBDLINK' in sti.upper():
@@ -128,15 +131,20 @@ class Elm:
         if self.cur_tx == (tx, rx):
             return
         if len(tx) > 3:  # identifiant CAN 29 bits (ex : 18DA..F1)
-            self.at('ATSP7' if baudrate != 250000 else 'ATSP9')
+            proto = 'ATSP7' if baudrate != 250000 else 'ATSP9'
             hdr = ['ATCP ' + tx[:2], 'ATSH ' + tx[2:]]
         else:
-            self.at('ATSP6' if baudrate != 250000 else 'ATSP8')
+            proto = 'ATSP6' if baudrate != 250000 else 'ATSP8'
             hdr = ['ATSH ' + tx]
-        for c in ['ATE0', 'ATH0', 'ATS0', 'ATAL', 'ATCAF0'] + hdr + ['ATCRA ' + rx,
-                  'ATFCSH ' + tx, 'ATFCSD 300000', 'ATFCSM1', 'ATSTFF', 'ATAT1']:
+        cmds = ([proto] if proto != getattr(self, 'cur_proto', '') else []) + hdr + ['ATCRA ' + rx, 'ATFCSH ' + tx]
+        for c in cmds:
             self.at(c)
+        self.cur_proto = proto
         self.cur_tx = (tx, rx)
+
+    def scan_mode(self, on):
+        """Pendant le scan : attente courte (200 ms) pour les adresses ou personne ne repond."""
+        self.at('ATST32' if on else 'ATSTFF')
 
     def request(self, payload_hex, timeout=4.0):
         """Envoie une requete diagnostic et renvoie la reponse en hexa (sans espaces)."""
@@ -212,6 +220,9 @@ class FakeElm:
 
     def set_ecu(self, tx, rx, baudrate=500000):
         self.log("[SIM] calculateur %s/%s" % (tx, rx))
+
+    def scan_mode(self, on):
+        pass
 
     def request(self, payload_hex, timeout=4.0):
         c = payload_hex.replace(' ', '').upper()

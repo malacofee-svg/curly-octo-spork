@@ -24,6 +24,8 @@ interface Link {
     fun setEcu(tx: String, rx: String, baudrate: Int = 500000)
     fun request(payload: String, timeoutMs: Long = 4000): String
     fun close()
+    /** Pendant le scan : attente courte pour les adresses ou personne ne repond. */
+    fun scanMode(on: Boolean) {}
 }
 
 /**
@@ -36,6 +38,9 @@ class BtElm(device: BluetoothDevice, private val log: (String) -> Unit) : Link {
     private val inp: InputStream
     private val out: OutputStream
     private var cur: Pair<String, String>? = null
+    private var curProto = ""
+
+    override fun scanMode(on: Boolean) { raw(if (on) "ATST32" else "ATSTFF") }
     override var version = ""
         private set
     var isStn = false
@@ -86,7 +91,9 @@ class BtElm(device: BluetoothDevice, private val log: (String) -> Unit) : Link {
         version = raw("ATI")
         val sti = raw("STI")
         if (sti.uppercase().contains("STN")) { isStn = true; version = "$sti ($version)" }
-        for (c in listOf("ATE0", "ATL0", "ATH0", "ATS0", "ATSP6", "ATAL", "ATCAF0")) raw(c)
+        // reglages communs envoyes une seule fois : setEcu n'envoie ensuite que l'adresse (scan plus rapide)
+        for (c in listOf("ATE0", "ATL0", "ATH0", "ATS0", "ATSP6", "ATAL", "ATCAF0", "ATFCSH 7E0", "ATFCSD 300000", "ATFCSM1", "ATSTFF", "ATAT1")) raw(c)
+        curProto = "ATSP6"
         val v = version.uppercase()
         if (!v.contains("ELM") && !v.contains("STN") && !v.contains("OBDLINK"))
             throw ElmError("Pas de reponse ELM327 / OBDLink (recu : $version)")
@@ -95,13 +102,14 @@ class BtElm(device: BluetoothDevice, private val log: (String) -> Unit) : Link {
 
     override fun setEcu(tx: String, rx: String, baudrate: Int) {
         if (cur == tx to rx) return
+        val proto: String
         val hdr = if (tx.length > 3) {
-            raw(if (baudrate != 250000) "ATSP7" else "ATSP9"); listOf("ATCP " + tx.take(2), "ATSH " + tx.drop(2))
+            proto = if (baudrate != 250000) "ATSP7" else "ATSP9"; listOf("ATCP " + tx.take(2), "ATSH " + tx.drop(2))
         } else {
-            raw(if (baudrate != 250000) "ATSP6" else "ATSP8"); listOf("ATSH $tx")
+            proto = if (baudrate != 250000) "ATSP6" else "ATSP8"; listOf("ATSH $tx")
         }
-        for (c in listOf("ATE0", "ATH0", "ATS0", "ATAL", "ATCAF0") + hdr +
-                listOf("ATCRA $rx", "ATFCSH $tx", "ATFCSD 300000", "ATFCSM1", "ATSTFF", "ATAT1")) raw(c)
+        for (c in (if (proto != curProto) listOf(proto) else listOf()) + hdr + listOf("ATCRA $rx", "ATFCSH $tx")) raw(c)
+        curProto = proto
         cur = tx to rx
     }
 

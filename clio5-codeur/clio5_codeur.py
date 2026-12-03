@@ -9,6 +9,7 @@ import json
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
@@ -257,6 +258,20 @@ class App(tk.Tk):
         self.log('Analyse de %s (%d Ko)...' % (p, os.path.getsize(p) // 1024))
         self.run(lambda: describe_json(p), lambda txt: [self.log(l) for l in txt.split('\n')])
 
+    _index_lock = threading.Lock()
+
+    def get_index(self):
+        """Index de la base : construit une seule fois (attend l'indexation en cours au lieu de la refaire)."""
+        with self._index_lock:
+            files = self.db_files
+            if self.index is not None and getattr(self, '_index_files', None) is files:
+                return self.index
+            t0 = time.time()
+            idx = sc.build_index(files, os.path.join(HERE, 'index_base.json'), self.log)
+            self.log('Index de la base pret (%d fichiers, %.0f s)' % (len(idx), time.time() - t0))
+            self.index, self._index_files = idx, files
+            return idx
+
     def _index(self, d):
         self.base_lbl.configure(text=d)
 
@@ -266,11 +281,10 @@ class App(tk.Tk):
 
             def bg():  # index (codes projet, identifiants) construit en arriere-plan
                 try:
-                    idx = sc.build_index(files, os.path.join(HERE, 'index_base.json'), self.log)
+                    self.get_index()
                 except Exception as e:  # noqa
                     self.log('Indexation : %s' % e)
                     return
-                self.index = idx
                 self.ui(self.filter_files)
             threading.Thread(target=bg, daemon=True).start()
             nz = sum(1 for x in files if '::' in x)
@@ -341,11 +355,9 @@ class App(tk.Tk):
             messagebox.showwarning('Base', "Choisis d'abord le dossier de la base (onglet Connexion).")
             return
         self._stop = False
-        cache = os.path.join(HERE, 'index_base.json')
 
         def job():
-            idx = sc.build_index(self.db_files, cache, self.log)
-            self.index = idx
+            idx = self.get_index()
             proj = self.vehicle()[1] if self.only_proj.get() else ''
             return sc.scan(self.link, idx, self.log, lambda: self._stop, proj)
 
