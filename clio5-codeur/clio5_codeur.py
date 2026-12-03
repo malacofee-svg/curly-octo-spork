@@ -14,6 +14,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import diag as dg
 import scan as sc
+import assistant as asst
 from ddt import Ecu, index_database, short_name, describe_json
 from elm import Elm, FakeElm, ElmError, list_ports
 
@@ -32,11 +33,7 @@ CARPLAY_KEYWORDS = ('carplay|car play|android|projection|smartphone|replication|
                     'wifi|wi-fi|wireless|sans fil|apple')
 
 
-def matches(text, filt):
-    """Filtre simple : plusieurs mots separes par | = l'un OU l'autre."""
-    text = text.lower()
-    words = [w.strip() for w in filt.lower().split('|') if w.strip()]
-    return not words or any(w in text for w in words)
+matches = asst.matches  # filtre "mot1|mot2", sans tenir compte des accents
 
 
 def list_profiles():
@@ -88,6 +85,7 @@ class App(tk.Tk):
         self.nb = nb
         self._tab_connexion(nb)
         self._tab_scan(nb)
+        self._tab_assistant(nb)
         self._tab_calculateur(nb)
         self._tab_config(nb)
         self._tab_boutons(nb)
@@ -369,7 +367,7 @@ class App(tk.Tk):
                      % (r['correspondance'], r['nom'], ', '.join(r['fichiers'])))
         self.search.set(r['fichier'])
         self.load_path(self.find_file(r['fichier']))
-        self.nb.select(2)
+        self.nb.select(self.tab_calc)
 
     def scan_dtcs(self):
         if not self.need_link() or not self.scan_res:
@@ -392,10 +390,189 @@ class App(tk.Tk):
                     self.log('  %s : %s' % (r['nom'], e))
         self.run(job, lambda x: self._fill_scan())
 
+    # ================= onglet assistant de codage =================
+    def _tab_assistant(self, nb):
+        f = ttk.Frame(nb, padding=10)
+        nb.add(f, text='3. Assistant codage')
+        try:
+            self.as_types, self.as_codages = asst.load_catalog()
+        except Exception as e:  # noqa
+            self.as_types, self.as_codages = {}, []
+            self.log('codages.json illisible : %s' % e)
+        left = ttk.Frame(f)
+        left.pack(side='left', fill='y')
+        ttk.Label(left, text='Codage a faire :', style='Head.TLabel').pack(anchor='w')
+        self.as_lb = tk.Listbox(left, width=36, height=14, exportselection=False)
+        for c in self.as_codages:
+            self.as_lb.insert('end', c['nom'])
+        self.as_lb.pack(fill='y', expand=True, pady=4)
+        self.as_lb.bind('<<ListboxSelect>>', lambda e: self.as_select())
+
+        right = ttk.Frame(f, padding=(10, 0))
+        right.pack(side='left', fill='both', expand=True)
+        self.as_info = ttk.Label(right, text="1. Fais un scan (onglet 2).  2. Choisis un codage a gauche.  "
+                                             "3. 'Chercher les parametres'.", wraplength=540, justify='left')
+        self.as_info.pack(fill='x')
+        row = ttk.Frame(right)
+        row.pack(fill='x', pady=6)
+        ttk.Button(row, text='Chercher les parametres', command=self.as_search).pack(side='left')
+        ttk.Button(row, text='Lire les valeurs', command=self.as_read).pack(side='left', padx=6)
+        ttk.Button(row, text='Sauvegarder', command=self.as_backup).pack(side='left')
+        tf = ttk.Frame(right)
+        tf.pack(fill='both', expand=True)
+        self.as_tree = ttk.Treeview(tf, columns=('calc', 'param', 'val'), show='headings')
+        for c, t, w in (('calc', 'Calculateur', 150), ('param', 'Parametre', 260), ('val', 'Valeur actuelle', 110)):
+            self.as_tree.heading(c, text=t)
+            self.as_tree.column(c, width=w)
+        sb = ttk.Scrollbar(tf, command=self.as_tree.yview)
+        self.as_tree.configure(yscrollcommand=sb.set)
+        self.as_tree.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        self.as_tree.bind('<<TreeviewSelect>>', lambda e: self.as_pick())
+        ed = ttk.Frame(right)
+        ed.pack(fill='x', pady=4)
+        ttk.Label(ed, text='Nouvelle valeur :').pack(side='left')
+        self.as_val = ttk.Combobox(ed, width=22)
+        self.as_val.pack(side='left', padx=4)
+        ttk.Button(ed, text='ECRIRE', command=self.as_write).pack(side='left', padx=4)
+        ttk.Button(ed, text='Ajouter au bouton', command=self.as_add).pack(side='left', padx=4)
+        self.as_rows = []
+        self.as_ecus = {}
+
+    def as_codage(self):
+        sel = self.as_lb.curselection()
+        return self.as_codages[sel[0]] if sel else None
+
+    def as_select(self):
+        c = self.as_codage()
+        if not c:
+            return
+        self.as_info.configure(text='%s\nCalculateurs a modifier : %s\nBouton rapide : %s' % (
+            c.get('conseil', ''), ', '.join(c.get('calculateurs', [])), c.get('bouton', '')))
+        self.as_rows = []
+        self.as_tree.delete(*self.as_tree.get_children())
+
+    def _as_fill(self):
+        self.as_tree.delete(*self.as_tree.get_children())
+        for i, r in enumerate(self.as_rows):
+            self.as_tree.insert('', 'end', iid=str(i), values=(
+                '%s (%s)' % (r['type'], r['ecu'].name or r['ecu'].filename), r['param'], r.get('val', '')))
+
+    def as_search(self):
+        c = self.as_codage()
+        if not c:
+            messagebox.showinfo('Assistant', 'Choisis un codage dans la liste.')
+            return
+        if not self.scan_res:
+            messagebox.showinfo('Assistant', "Fais d'abord un scan (onglet 2. Scan) : l'assistant cherche "
+                                             "dans les calculateurs presents sur la voiture.")
+            return
+
+        def job():
+            targets, missing = asst.find_targets(c, self.as_types, self.scan_res)
+            rows = []
+            for typ, r in targets:
+                path = self.find_file(r['fichier'])
+                if not path:
+                    continue
+                if path not in self.as_ecus:
+                    self.as_ecus[path] = Ecu(path)
+                ecu = self.as_ecus[path]
+                ps = asst.collect_params(c, ecu)
+                self.log('  %s (%s) : %d parametre(s)' % (typ, ecu.filename, len(ps)))
+                rows += [{'type': typ, 'ecu': ecu, 'param': p[0], 'item': p} for p in ps]
+            for m in missing:
+                self.log('  %s : aucun calculateur de ce type dans le scan' % m)
+            return rows
+
+        def done(rows):
+            self.as_rows = rows
+            self._as_fill()
+            self.log('Assistant "%s" : %d parametre(s) trouve(s)' % (c['nom'], len(rows)))
+            if not rows:
+                messagebox.showinfo('Assistant', "Aucun parametre trouve. Ce vehicule n'a peut-etre pas "
+                                                 "cette option, ou les noms sont differents : cherche a la main "
+                                                 "dans l'onglet Configuration.")
+        self.run(job, done)
+
+    def as_read(self):
+        if not self.need_link() or not self.as_rows:
+            return
+
+        def job():
+            by_ecu = {}
+            for r in self.as_rows:
+                by_ecu.setdefault(id(r['ecu']), (r['ecu'], []))[1].append(r)
+            for ecu, rows in by_ecu.values():
+                vals = self.diag.read_params(ecu, [r['item'] for r in rows])
+                for r in rows:
+                    r['val'] = vals.get(r['param'], '')
+        self.run(job, lambda x: self._as_fill())
+
+    def as_backup(self):
+        if not self.need_link() or not self.as_rows:
+            return
+        ecus = list({id(r['ecu']): r['ecu'] for r in self.as_rows}.values())
+        self.run(lambda: [self.diag.backup(e, 'assistant') for e in ecus],
+                 lambda p: messagebox.showinfo('Sauvegarde', '%d calculateur(s) sauvegarde(s) :\n%s'
+                                               % (len(p), '\n'.join(p))))
+
+    def as_pick(self):
+        sel = self.as_tree.selection()
+        if not sel:
+            return
+        r = self.as_rows[int(sel[0])]
+        d = r['ecu'].data[r['param']]
+        if d.lists:
+            self.as_val.configure(values=[d.lists[k] for k in sorted(d.lists)], state='readonly')
+        else:
+            self.as_val.configure(values=[], state='normal')
+        self.as_val.set('')
+
+    def as_write(self):
+        sel = self.as_tree.selection()
+        if not sel or not self.need_link():
+            return
+        r, val = self.as_rows[int(sel[0])], self.as_val.get()
+        if val == '':
+            messagebox.showinfo('Valeur', 'Choisis une valeur.')
+            return
+        if not messagebox.askyesno('Confirmer', 'Ecrire dans %s :\n\n%s = %s\n\n(sauvegarde automatique avant)'
+                                   % (r['ecu'].name, r['param'], val)):
+            return
+
+        def done(res):
+            r['val'] = res[1]
+            self._as_fill()
+            messagebox.showinfo('OK', '%s\navant : %s\napres : %s' % (r['param'], res[0], res[1]))
+        self.run(lambda: self.diag.write_param(r['ecu'], r['param'], val), done)
+
+    def as_add(self):
+        sel, c = self.as_tree.selection(), self.as_codage()
+        if not sel or not c or self.as_val.get() == '':
+            messagebox.showinfo('Bouton', 'Selectionne un parametre ET une valeur.')
+            return
+        r = self.as_rows[int(sel[0])]
+        prof = self.profile_cb.get() or 'Clio 5'
+        recipes = dg.load_recipes(profile_path(prof))
+        nom = c.get('bouton') or c['nom']
+        b = next((x for x in recipes if x['nom'] == nom), None)
+        if b is None:
+            b = {'nom': nom, 'description': c.get('conseil', ''), 'etapes': []}
+            recipes.append(b)
+        b['etapes'] = [st for st in b['etapes'] if st.get('parametre') and not (
+            st['fichier'] == r['ecu'].filename and st['parametre'] == r['param'])]
+        b['etapes'].append({'fichier': r['ecu'].filename, 'parametre': r['param'], 'valeur': self.as_val.get()})
+        dg.save_recipes(profile_path(prof), recipes)
+        self.log('Bouton "%s" (%s) : %s = %s  [%d etape(s)]'
+                 % (nom, prof, r['param'], self.as_val.get(), len(b['etapes'])))
+        self.fill_buttons()
+
     # ================= onglet calculateur =================
     def _tab_calculateur(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='3. Calculateur')
+        nb.add(f, text='4. Calculateur')
+        self.tab_calc = f
         left = ttk.Frame(f)
         left.pack(side='left', fill='both', expand=True)
         row = ttk.Frame(left)
@@ -503,7 +680,7 @@ class App(tk.Tk):
     # ================= onglet configuration =================
     def _tab_config(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='4. Configuration')
+        nb.add(f, text='5. Configuration')
         row = ttk.Frame(f)
         row.pack(fill='x')
         ttk.Label(row, text='Filtre :').pack(side='left')
@@ -631,7 +808,7 @@ class App(tk.Tk):
     # ================= onglet boutons rapides =================
     def _tab_boutons(self, nb):
         f = ttk.Frame(nb, padding=10)
-        nb.add(f, text='5. Boutons rapides')
+        nb.add(f, text='6. Boutons rapides')
         top = ttk.Frame(f)
         top.pack(fill='x')
         ttk.Label(top, text='Vehicule :', style='Head.TLabel').pack(side='left')

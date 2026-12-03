@@ -28,6 +28,14 @@ UTILISATION
    s'affiche en haut a droite. Le scan et la liste des calculateurs ne gardent alors que les
    fichiers de ce projet (case a cocher dans l'onglet Scan pour desactiver le filtre).
    Si aucun fichier de la base n'indique ce code, le filtre est ignore (message dans le journal).
+1d. ASSISTANT CODAGE (le plus simple) : apres le scan, choisir le codage dans la liste
+   (radars, angle mort, ecran 10", cockpit 10", CarPlay sans fil, eclairage d'ambiance,
+   ALARME, VITRES A LA TELECOMMANDE...). L'assistant sait quels calculateurs modifier pour
+   chaque codage, les retrouve dans le scan et liste TOUS les parametres concernes d'un coup.
+   "Sauvegarder" -> "Lire les valeurs" -> choisir la valeur -> ECRIRE ou "Ajouter au bouton".
+   Le catalogue est dans codages.json (modifiable : calculateurs et mots-cles par codage).
+   Alarme : sirene (et capteurs volumetriques) montes. Vitres : leve-vitres impulsionnels
+   avec anti-pincement obligatoires.
 2. Onglet "Calculateur" : chercher le fichier du calculateur (le MEME que PyRen utilise
    pour ta voiture), double-clic pour le charger.
    -> Lire les defauts / Effacer les defauts / Sauvegarder toute la config.

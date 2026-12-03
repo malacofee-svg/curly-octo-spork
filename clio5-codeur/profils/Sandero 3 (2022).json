@@ -30,6 +30,16 @@
       "nom": "Activer eclairage d'ambiance",
       "description": "Active l'eclairage d'ambiance (LED interieures) et son menu sur le multimedia. Les LED et leur faisceau doivent etre montes.",
       "etapes": []
+    },
+    {
+      "nom": "Activer alarme",
+      "description": "Active l'alarme (sirene / capteurs montes).",
+      "etapes": []
+    },
+    {
+      "nom": "Vitres a la telecommande",
+      "description": "Montee / descente des vitres par appui long sur la telecommande.",
+      "etapes": []
     }
   ]
 }
