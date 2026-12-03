@@ -190,5 +190,120 @@
       "bouton": "Vitres a la telecommande",
       "conseil": "Les leve-vitres doivent etre 'impulsionnels' avec anti-pincement. Sur l'UCH : fermeture / ouverture confort (globale) par la telecommande. Test : appui long sur verrouillage = les vitres montent."
     }
-  ]
+  ],
+  "designations": [
+    [
+      "hgw|gateway|cgw|passerelle",
+      "Passerelle CAN (gateway)"
+    ],
+    [
+      "sccm|commodo|steering column",
+      "Commodos sous volant"
+    ],
+    [
+      "hfm|hands free|handsfree|keyless|mains libres",
+      "Carte mains libres (HFM)"
+    ],
+    [
+      "caman|climbox|clim|hvac|aircon",
+      "Climatisation"
+    ],
+    [
+      "cluster|tdb|tableau de bord|instrument|meter|combine",
+      "Tableau de bord (cockpit)"
+    ],
+    [
+      "bcm|uch|body control",
+      "UCH / BCM (habitacle)"
+    ],
+    [
+      "usm|upc|fusible",
+      "Boitier fusibles moteur (USM)"
+    ],
+    [
+      "airbag|acu_|_acu|acu ",
+      "Airbag"
+    ],
+    [
+      "eps|ceps|dae|direction assist|power steering",
+      "Direction assistee"
+    ],
+    [
+      "esc|vdc|abs|esp|hsevo|ebs|frein",
+      "ABS / ESP (freinage)"
+    ],
+    [
+      "epb|frein de parking|parking brake",
+      "Frein de parking electrique"
+    ],
+    [
+      "tcu|aivc|telemat|ecall",
+      "Telematique / eCall (TCU)"
+    ],
+    [
+      "upa|sonar|ultrason|pdc|park assist|aide au parking",
+      "Aide au parking (radars)"
+    ],
+    [
+      "svm|360|around view",
+      "Camera 360"
+    ],
+    [
+      "bsw|blind|angle mort",
+      "Angle mort"
+    ],
+    [
+      "adas|fcam|front cam|camera|radar|acc_|ldw",
+      "Camera / radar ADAS"
+    ],
+    [
+      "itm|ivi|nav|multimedia|media|radio|r-link|rlink|easylink|easy link|head unit|display audio",
+      "Multimedia / navigation"
+    ],
+    [
+      "siren|alarm",
+      "Alarme / sirene"
+    ],
+    [
+      "dcu|door|porte|pwl|leve vitre",
+      "Portes / leve-vitres"
+    ],
+    [
+      "tpms|pression pneu|tyre|tire",
+      "Pression des pneus"
+    ],
+    [
+      "bva|dct|gearbox|tcm|boite",
+      "Boite de vitesses auto"
+    ],
+    [
+      "edc|ems|md1|med1|sid|injection|engine|moteur|ecm",
+      "Injection moteur"
+    ],
+    [
+      "bms|lbc|battery|batterie",
+      "Batterie"
+    ],
+    [
+      "kbps_can|can 2.0|125_kbps",
+      "(pas un calculateur)"
+    ]
+  ],
+  "designations_adresses": {
+    "7E0": "Injection moteur",
+    "743": "Tableau de bord (cockpit)",
+    "745": "UCH / BCM (habitacle)",
+    "742": "Direction assistee",
+    "752": "Airbag",
+    "74D": "Boitier fusibles moteur (USM)",
+    "799": "Carte mains libres (HFM)",
+    "747": "Multimedia / navigation",
+    "7B7": "Multimedia / navigation",
+    "744": "Climatisation",
+    "740": "ABS / ESP (freinage)",
+    "7CA": "Telematique / eCall (TCU)",
+    "760": "ABS / ESP (freinage)",
+    "76E": "Aide au parking (radars)",
+    "734": "Aide au parking (radars)"
+  }
 }

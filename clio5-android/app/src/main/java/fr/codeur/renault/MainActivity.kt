@@ -336,7 +336,7 @@ class MainActivity : Activity() {
         v.addView(label("Vert = version exacte, orange = proche, rouge = meme adresse seulement. Touche une ligne pour charger le calculateur.", 12f))
         val col = mapOf("exact" to Color.parseColor("#66BB6A"), "proche" to Color.parseColor("#FFA726"), "adresse" to Color.parseColor("#EF5350"))
         v.fill(listView(scanRes.map {
-            Line("${it.name}  (${it.tx}/${it.rx})${if (it.dtcs.isNotEmpty()) "  - defauts : ${it.dtcs}" else ""}\n${it.ident.supplier} ${it.ident.soft} ${it.ident.version}\n-> ${it.file.ifEmpty { "(aucun fichier)" }}  [${it.match}]", col[it.match] ?: 0)
+            Line("${Assistant.designation(it.name, it.file, it.tx)}\n${it.name}  (${it.tx}/${it.rx})${if (it.dtcs.isNotEmpty()) "  - defauts : ${it.dtcs}" else ""}\n${it.ident.supplier} ${it.ident.soft} ${it.ident.version}\n-> ${it.file.ifEmpty { "(aucun fichier)" }}  [${it.match}]", col[it.match] ?: 0)
         }) { i ->
             val r = scanRes[i]
             if (r.file.isEmpty()) msg("Scan", "Aucun fichier de la base ne correspond.")

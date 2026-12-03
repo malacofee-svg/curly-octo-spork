@@ -110,11 +110,31 @@ def filter_index(index, projet, log=print):
     return sel
 
 
+_DESIG = None
+
+
+def designation(name, fichier='', tx=''):
+    """Nom en clair d'un calculateur (ex : 'Cluster C1A_CMFB...' -> 'Tableau de bord (cockpit)')."""
+    global _DESIG
+    if _DESIG is None:
+        try:
+            from assistant import load_catalog_raw
+            js = load_catalog_raw()
+            _DESIG = (js.get('designations', []), js.get('designations_adresses', {}))
+        except Exception:
+            _DESIG = ([], {})
+    from assistant import matches
+    for mots, nom in _DESIG[0]:
+        if matches(name or '', mots) or matches(fichier or '', mots):
+            return nom
+    return _DESIG[1].get((tx or '').upper(), '?')
+
+
 def addresses(index):
     """Adresses CAN distinctes de la base -> nom de calculateur le plus frequent."""
     names = {}
     for info in index.values():
-        if info.get('tx') and info.get('rx'):
+        if info.get('tx') and info.get('rx') and info['tx'].strip('0'):  # 00/00 = fichier generique, pas un calculateur
             names.setdefault((info['tx'], info['rx']), []).append(info.get('name', ''))
     out = []
     for k, v in names.items():
@@ -244,9 +264,9 @@ def _scan_loop(link, index, addrs, log, stop, found):
             continue
         level, files = match_files(index, tx, ident)
         best = short_name(files[0]) if files else ''
-        found.append({'tx': tx, 'rx': rx, 'nom': name, 'diag': ident[0], 'fournisseur': ident[1],
+        found.append({'tx': tx, 'rx': rx, 'nom': name, 'designation': designation(name, best, tx), 'diag': ident[0], 'fournisseur': ident[1],
                       'logiciel': ident[2], 'version': ident[3], 'correspondance': level,
                       'fichier': best, 'fichiers': [short_name(f) for f in files[:30]]})
-        log("  TROUVE %s (%s/%s) %s %s %s -> %s [%s]"
-            % (name, tx, rx, ident[1], ident[2], ident[3], best or 'aucun fichier', level))
+        log("  TROUVE %s = %s (%s/%s) %s %s %s -> %s [%s]"
+            % (found[-1]['designation'], name, tx, rx, ident[1], ident[2], ident[3], best or 'aucun fichier', level))
     return found

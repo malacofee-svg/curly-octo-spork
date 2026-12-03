@@ -98,7 +98,7 @@ object Scanner {
 
     private fun addresses(index: Map<String, Info?>): List<Triple<String, String, String>> {
         val names = LinkedHashMap<Pair<String, String>, MutableList<String>>()
-        for (i in index.values) if (i != null && i.tx.isNotEmpty() && i.rx.isNotEmpty()) names.getOrPut(i.tx to i.rx) { mutableListOf() }.add(i.name)
+        for (i in index.values) if (i != null && i.tx.trim('0').isNotEmpty() && i.rx.isNotEmpty()) names.getOrPut(i.tx to i.rx) { mutableListOf() }.add(i.name)
         return names.map { (k, v) -> Triple(k.first, k.second, v.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "") }
             .sortedWith(compareBy({ it.first.length }, { it.first }))
     }
@@ -179,8 +179,18 @@ object Scanner {
 class Codage(val nom: String, val calculateurs: List<String>, val parametres: String, val bouton: String, val conseil: String)
 
 object Assistant {
+    private var desig: List<Pair<String, String>> = listOf()
+    private var desigAddr: Map<String, String> = mapOf()
+
+    /** Nom en clair d'un calculateur (ex : 'Cluster C1A_CMFB...' -> 'Tableau de bord (cockpit)'). */
+    fun designation(name: String, file: String, tx: String): String =
+        desig.firstOrNull { (mots, _) -> Txt.matches(name, mots) || Txt.matches(file, mots) }?.second
+            ?: desigAddr[tx.uppercase()] ?: "?"
+
     fun load(text: String): Pair<Map<String, String>, List<Codage>> {
         val js = JSONObject(text)
+        js.optJSONArray("designations")?.let { a -> desig = (0 until a.length()).map { a.getJSONArray(it) }.map { it.getString(0) to it.getString(1) } }
+        js.optJSONObject("designations_adresses")?.let { o -> desigAddr = o.keys().asSequence().associateWith { o.getString(it) } }
         val types = js.optJSONObject("types_calculateurs")?.let { t -> t.keys().asSequence().associateWith { t.getString(it) } } ?: mapOf()
         val arr = js.optJSONArray("codages") ?: JSONArray()
         val cods = (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->

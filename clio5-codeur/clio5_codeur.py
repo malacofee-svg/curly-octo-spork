@@ -323,7 +323,7 @@ class App(tk.Tk):
             "Vert = version exacte trouvee, orange = version proche, rouge = seulement la meme adresse "
             "(verifie le fichier avec PyRen)."), wraplength=940, justify='left') \
             .pack(fill='x', pady=4)
-        cols = (('nom', 'Calculateur', 170), ('adr', 'TX/RX', 80), ('four', 'Fournisseur', 120),
+        cols = (('des', 'Designation', 190), ('nom', 'Calculateur', 150), ('adr', 'TX/RX', 80), ('four', 'Fournisseur', 120),
                 ('log', 'Logiciel / version', 140), ('fic', 'Fichier de la base', 220),
                 ('corr', 'Correspond.', 80), ('def', 'Defauts', 60))
         tf = ttk.Frame(f)
@@ -347,6 +347,7 @@ class App(tk.Tk):
         self.scan_tree.delete(*self.scan_tree.get_children())
         for i, r in enumerate(self.scan_res):
             self.scan_tree.insert('', 'end', iid=str(i), tags=(r['correspondance'],), values=(
+                r.get('designation') or sc.designation(r['nom'], r['fichier'], r['tx']),
                 r['nom'], '%s/%s' % (r['tx'], r['rx']), r['fournisseur'],
                 '%s %s' % (r['logiciel'], r['version']), r['fichier'] or '(aucun)',
                 r['correspondance'], r.get('defauts', '')))

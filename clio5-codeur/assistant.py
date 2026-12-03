@@ -24,6 +24,11 @@ def matches(text, filt):
     return not words or any(w in text for w in words)
 
 
+def load_catalog_raw(path=CATALOG):
+    with open(path, 'r', encoding='utf-8') as f:
+        return json.load(f)
+
+
 def load_catalog(path=CATALOG):
     with open(path, 'r', encoding='utf-8') as f:
         js = json.load(f)
