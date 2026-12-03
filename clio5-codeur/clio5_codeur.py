@@ -1100,6 +1100,7 @@ class App(tk.Tk):
                          ('Session Renault 10 C0', '10C0'),
                          ('Reset 11 01', '1101')):
             ttk.Button(row3, text=txt, command=lambda c=cmd: (self.xp_cmd.set(c), self.xp_send())).pack(side='left', padx=2)
+        ttk.Button(row3, text='Lire tout le bloc 2020->2030', command=self.xp_scan_dids).pack(side='left', padx=8)
 
         ttk.Label(f, foreground='#036', justify='left',
                   text="Pour lire un reglage : 22 + DID (ex 22 2021). Pour l'ecrire : 2E + DID + valeur "
@@ -1115,6 +1116,34 @@ class App(tk.Tk):
         self.xp_out.insert('end', line + '\n')
         self.xp_out.see('end')
         self.xp_out.configure(state='disabled')
+
+    def xp_scan_dids(self):
+        """Lit en lecture seule une plage de DID (22 20xx) pour reperer les parametres du calculateur."""
+        if not self.need_link():
+            return
+        tx = self.xp_tx.get().strip().upper()
+        rx = self.xp_rx.get().strip().upper()
+
+        def job():
+            self.link.set_ecu(tx, rx)
+            for s in ('10C0', '1003'):
+                try:
+                    self.link.request(s)
+                    break
+                except ElmError:
+                    pass
+            out = []
+            for d in range(0x2020, 0x2031):
+                did = '%04X' % d
+                try:
+                    r = self.link.request('22' + did)
+                    out.append('22%s -> %s' % (did, r))
+                except ElmError as ex:
+                    out.append('22%s -> (rien : %s)' % (did, ex))
+            return out
+
+        self._xp_log('--- lecture bloc 2020-2030 sur %s/%s ---' % (tx, rx))
+        self.run(job, lambda lines: [self._xp_log('  ' + l) for l in lines])
 
     def xp_send(self):
         if not self.need_link():
