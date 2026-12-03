@@ -53,6 +53,22 @@ class Diag(val link: Link, val backupDir: File, val log: (String) -> Unit) {
         log("Defauts effaces sur ${ecu.name}")
     }
 
+    /** Redemarre un calculateur (UDS 11 01 = reset complet, sinon 11 03) sans couper le contact. */
+    fun resetAddr(tx: String, rx: String, name: String = "$tx/$rx"): Boolean {
+        link.setEcu(tx, rx)
+        for (s in listOf("10C0", "1003")) { try { link.request(s); break } catch (e: ElmError) {} }
+        for (cmd in listOf("1101", "1103")) {
+            try { link.request(cmd); log("Reset envoye a $name ($cmd) : il redemarre (environ 10 s)"); return true }
+            catch (e: ElmError) {
+                if (e.message?.contains("Pas de reponse") == true) { log("Reset envoye a $name ($cmd) : pas de reponse, il redemarre surement"); return true }
+                log("Reset $cmd refuse par $name : ${e.message}")
+            }
+        }
+        throw ElmError("$name refuse le reset (coupe le contact 3 min si besoin)")
+    }
+
+    fun reset(ecu: Ecu): Boolean { select(ecu); return resetAddr(ecu.tx, ecu.rx, ecu.name) }
+
     fun readBlock(ecu: Ecu, rd: Request): String { select(ecu); return link.request(rd.sentbytes) }
 
     fun readParams(ecu: Ecu, params: List<Param>): Map<String, String> {

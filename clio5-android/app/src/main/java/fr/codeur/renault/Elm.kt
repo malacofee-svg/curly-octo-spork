@@ -178,6 +178,7 @@ class FakeElm(private val log: (String) -> Unit) : Link {
         return when {
             c.startsWith("10") -> "50" + c.substring(2, 4) + "003201F4"
             c.startsWith("3E") -> "7E00"
+            c.startsWith("11") -> "51" + c.substring(2, 4)
             c.startsWith("22") -> {
                 val did = c.substring(2, 6)
                 val v = mem.getOrPut(did) { val r = Random(did.hashCode()); (0 until 8).joinToString("") { "%02X".format(r.nextInt(256)) } }

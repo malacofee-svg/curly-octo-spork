@@ -76,4 +76,20 @@ class MoteurTest {
         val b = (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getString("nom") == "Activer alarme" }
         assertTrue(Profiles.ready(b))
     }
+
+    @Test fun reset() {
+        val logs = ArrayList<String>()
+        assertTrue(Diag(FakeElm { logs.add(it) }, File("build/tmp/test_bk")) { logs.add(it) }.resetAddr("743", "763", "TDB"))
+        val muet = object : Link by FakeElm({}) {
+            override fun request(payload: String, timeoutMs: Long): String =
+                if (payload.startsWith("11")) throw ElmError("Pas de reponse du calculateur (rien)") else FakeElm {}.request(payload, timeoutMs)
+        }
+        assertTrue(Diag(muet, File("build/tmp/test_bk")) { logs.add(it) }.resetAddr("7B7", "7D7", "A-IVI"))
+        val refus = object : Link by FakeElm({}) {
+            override fun request(payload: String, timeoutMs: Long): String =
+                if (payload.startsWith("11")) throw ElmError("Refus du calculateur : Conditions non correctes (code 22)") else "5003"
+        }
+        try { Diag(refus, File("build/tmp/test_bk")) { logs.add(it) }.resetAddr("745", "765", "BCM"); fail() } catch (e: ElmError) { assertTrue(e.message!!.contains("refuse le reset")) }
+        assertTrue(logs.any { it.startsWith("Reset envoye a TDB (1101)") })
+    }
 }

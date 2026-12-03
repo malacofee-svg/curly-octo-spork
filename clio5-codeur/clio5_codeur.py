@@ -45,6 +45,12 @@ def profile_path(name):
     return os.path.join(PROFILES_DIR, name + '.json')
 
 
+def confirm_reset(names):
+    return messagebox.askyesno('Reset', 'Redemarrer :\n  - %s\n\nMoteur COUPE, contact mis.\n'
+                               'Les ecrans vont s\'eteindre et se rallumer (10 a 20 s). Continuer ?'
+                               % '\n  - '.join(names))
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -290,6 +296,7 @@ class App(tk.Tk):
         ttk.Button(row, text='Arreter', command=lambda: setattr(self, '_stop', True)).pack(side='left', padx=6)
         ttk.Button(row, text='Lire les defauts de tous', command=self.scan_dtcs).pack(side='left', padx=6)
         ttk.Button(row, text='Charger le calculateur selectionne', command=self.scan_load).pack(side='left', padx=6)
+        ttk.Button(row, text='RESET calculateur(s) selectionne(s)', command=self.scan_reset).pack(side='left', padx=6)
         self.only_proj = tk.BooleanVar(value=True)
         ttk.Checkbutton(f, text='Seulement les calculateurs du projet du vehicule choisi (ex : XJA Clio 5, XJI Sandero 3)',
                         variable=self.only_proj, command=self.filter_files).pack(anchor='w', pady=(6, 0))
@@ -368,6 +375,27 @@ class App(tk.Tk):
         self.search.set(r['fichier'])
         self.load_path(self.find_file(r['fichier']))
         self.nb.select(self.tab_calc)
+
+    def scan_reset(self):
+        """Redemarre les calculateurs choisis (ex : tableau de bord + multimedia) sans couper le contact."""
+        if not self.need_link():
+            return
+        sel = self.scan_tree.selection()
+        if not sel:
+            messagebox.showinfo('Reset', 'Selectionne un ou plusieurs calculateurs dans la liste '
+                                '(Ctrl + clic pour en prendre plusieurs, ex : tableau de bord + multimedia).')
+            return
+        rows = [self.scan_res[int(i)] for i in sel]
+        if not confirm_reset([r['nom'] for r in rows]):
+            return
+
+        def job():
+            for r in rows:
+                try:
+                    self.diag.reset_addr(r['tx'], r['rx'], r['nom'])
+                except ElmError as e:
+                    self.log('  %s' % e)
+        self.run(job, lambda x: messagebox.showinfo('Reset', 'Reset envoye. Attends 10 a 20 s que les ecrans redemarrent.'))
 
     def scan_dtcs(self):
         if not self.need_link() or not self.scan_res:
@@ -610,6 +638,7 @@ class App(tk.Tk):
         for txt, cmd in (('Charger ce calculateur', self.load_ecu),
                          ('Lire les defauts', self.read_dtcs),
                          ('Effacer les defauts', self.clear_dtcs),
+                         ('RESET (redemarrer ce calculateur)', self.reset_ecu),
                          ('Sauvegarder toute la config', self.backup),
                          ('Restaurer une sauvegarde...', self.restore)):
             ttk.Button(right, text=txt, command=cmd, width=30).pack(pady=4)
@@ -672,6 +701,11 @@ class App(tk.Tk):
     def clear_dtcs(self):
         if self.need_ecu() and messagebox.askyesno('Effacer', 'Effacer les defauts de %s ?' % self.ecu.name):
             self.run(lambda: self.diag.clear_dtcs(self.ecu), lambda r: self.read_dtcs())
+
+    def reset_ecu(self):
+        if self.need_ecu() and confirm_reset([self.ecu.name]):
+            self.run(lambda: self.diag.reset(self.ecu),
+                     lambda r: messagebox.showinfo('Reset', 'Reset envoye a %s. Attends 10 a 20 s.' % self.ecu.name))
 
     def backup(self):
         if self.need_ecu():
@@ -836,6 +870,8 @@ class App(tk.Tk):
         ttk.Button(top, text='Nouveau vehicule...', command=self.new_profile).pack(side='left', padx=4)
         self.clear_after = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text='Effacer les defauts apres codage', variable=self.clear_after).pack(side='left')
+        self.reset_after = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text='Reset des calculateurs apres codage', variable=self.reset_after).pack(side='left', padx=6)
         ttk.Button(top, text='Recharger', command=self.fill_buttons).pack(side='right')
         self.btn_frame = ttk.Frame(f)
         self.btn_frame.pack(fill='both', expand=True, pady=8)
@@ -945,9 +981,12 @@ class App(tk.Tk):
         if not messagebox.askyesno('Lancer', '%s\n\n%s\n\nUne sauvegarde complete sera faite avant. Continuer ?'
                                    % (r['nom'], detail)):
             return
-        self.run(lambda: dg.run_recipe(self.diag, r, self.find_file, self.clear_after.get()),
-                 lambda x: messagebox.showinfo('Termine', '"%s" termine.\nCoupe le contact 30 s puis remets-le.'
-                                               % r['nom']))
+        reset = self.reset_after.get()
+        self.run(lambda: dg.run_recipe(self.diag, r, self.find_file, self.clear_after.get(), reset),
+                 lambda x: messagebox.showinfo('Termine', '"%s" termine.\n%s' % (r['nom'],
+                     'Les calculateurs modifies redemarrent (10 a 20 s). Si ce n\'est pas pris en compte : '
+                     'reset aussi le multimedia (onglet Scan), sinon coupe le contact 3 min.' if reset
+                     else 'Coupe le contact 30 s puis remets-le (ou bouton RESET dans l\'onglet Scan).')))
 
 
 if __name__ == '__main__':

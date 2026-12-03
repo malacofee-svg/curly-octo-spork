@@ -70,6 +70,32 @@ class Diag:
             self.link.request('14FFFFFF')
         self.log("Defauts effaces sur %s" % ecu.name)
 
+    def reset_addr(self, tx, rx, name=''):
+        """Redemarre un calculateur (UDS 11 01 = hard reset), sans couper le contact."""
+        name = name or '%s/%s' % (tx, rx)
+        self.link.set_ecu(tx, rx)
+        for s in ('10C0', '1003'):
+            try:
+                self.link.request(s)
+                break
+            except ElmError:
+                pass
+        for cmd in ('1101', '1103'):  # reset complet, sinon reset logiciel
+            try:
+                self.link.request(cmd)
+                self.log("Reset envoye a %s (%s) : il redemarre (environ 10 s)" % (name, cmd))
+                return True
+            except ElmError as e:
+                if 'Pas de reponse' in str(e):  # il a redemarre avant de repondre
+                    self.log("Reset envoye a %s (%s) : pas de reponse, il redemarre surement" % (name, cmd))
+                    return True
+                self.log("Reset %s refuse par %s : %s" % (cmd, name, e))
+        raise ElmError("%s refuse le reset (coupe le contact 3 min si besoin)" % name)
+
+    def reset(self, ecu):
+        self.select(ecu)
+        return self.reset_addr(ecu.tx, ecu.rx, ecu.name)
+
     # ---------- configuration ----------
     def read_block(self, ecu, read_req):
         self.select(ecu)
@@ -188,7 +214,7 @@ def recipe_ready(recipe):
                                for s in steps)
 
 
-def run_recipe(diag, recipe, find_file, clear_after=True):
+def run_recipe(diag, recipe, find_file, clear_after=True, reset_after=False):
     """Execute toutes les etapes d'un bouton. find_file(nom) -> chemin du fichier calculateur."""
     ecus = {}
     for s in recipe['etapes']:
@@ -206,3 +232,9 @@ def run_recipe(diag, recipe, find_file, clear_after=True):
                 diag.clear_dtcs(e)
             except ElmError as ex:
                 diag.log("Effacement defauts %s : %s" % (e.name, ex))
+    if reset_after:
+        for e in ecus.values():
+            try:
+                diag.reset(e)
+            except ElmError as ex:
+                diag.log("Reset %s : %s" % (e.name, ex))

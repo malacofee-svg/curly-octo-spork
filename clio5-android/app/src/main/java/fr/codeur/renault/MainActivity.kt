@@ -330,7 +330,8 @@ class MainActivity : Activity() {
         val only = CheckBox(this).apply { text = "Seulement le projet du vehicule (${profiles.projet(curProfile()).ifEmpty { "aucun code" }})"; isChecked = prefs.getBoolean("only_proj", true)
             setOnCheckedChangeListener { _, b -> prefs.edit().putBoolean("only_proj", b).apply() } }
         v.addView(btn("SCANNER LES CALCULATEURS", true) { doScan() })
-        v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Defauts de tous") { scanDtcs() }))
+        v.addView(scrollRow(btn("Arreter") { stopScan = true }, btn("Defauts de tous") { scanDtcs() },
+            btn("RESET calculateurs...") { scanReset() }.apply { paint(this, C.ROUGE); setTextColor(Color.WHITE) }))
         v.addView(only)
         v.addView(label("Vert = version exacte, orange = proche, rouge = meme adresse seulement. Touche une ligne pour charger le calculateur.", 12f))
         val col = mapOf("exact" to Color.parseColor("#66BB6A"), "proche" to Color.parseColor("#FFA726"), "adresse" to Color.parseColor("#EF5350"))
@@ -503,6 +504,8 @@ class MainActivity : Activity() {
     private fun tabCalculateur(): View {
         val v = vbox()
         v.addView(scrollRow(btn("Lire defauts") { readDtcs() }, btn("Effacer defauts") { clearDtcs() },
+            btn("RESET") { if (needEcu()) confirmReset(listOf(ecu!!.name)) { run({ diag!!.reset(ecu!!) }) { msg("Reset", "Reset envoye a ${ecu!!.name}. Attends 10 a 20 s.") } } }
+                .apply { paint(this, C.ROUGE); setTextColor(Color.WHITE) },
             btn("Sauvegarder tout") { if (needEcu()) run({ diag!!.backup(ecu!!).name }) { msg("Sauvegarde", it) } },
             btn("Restaurer...") { restore() }))
         v.addView(label("Ou choisis un fichier de la base (meme fichier que PyRen) :", 13f))
@@ -525,6 +528,27 @@ class MainActivity : Activity() {
             d.forEach { log("   ${it.text} (brut ${it.raw}, statut ${it.status}) ${if (it.present) "PRESENT" else "memorise"}") }
             msg("Defauts ${ecu!!.name}", if (d.isEmpty()) "Aucun defaut" else d.joinToString("\n") { "${it.text}  ${if (it.present) "PRESENT" else "memorise"}" })
         }
+    }
+
+    private fun confirmReset(names: List<String>, yes: () -> Unit) = confirm("Reset",
+        "Redemarrer :\n  - ${names.joinToString("\n  - ")}\n\nMoteur COUPE, contact mis.\nLes ecrans vont s'eteindre et se rallumer (10 a 20 s). Continuer ?", yes)
+
+    /** Choix des calculateurs du scan a redemarrer (ex : tableau de bord + multimedia). */
+    private fun scanReset() {
+        if (!needLink()) return
+        if (scanRes.isEmpty()) { msg("Reset", "Fais d'abord un scan."); return }
+        val names = scanRes.map { "${it.name}  (${it.tx})" }.toTypedArray()
+        val pick = BooleanArray(names.size) { i -> Txt.matches(scanRes[i].name + " " + scanRes[i].file, (types["Tableau de bord"] ?: "") + "|" + (types["Multimedia"] ?: "")) }
+        AlertDialog.Builder(this).setTitle("Calculateurs a redemarrer").setMultiChoiceItems(names, pick) { _, i, c -> pick[i] = c }
+            .setPositiveButton("RESET") { _, _ ->
+                val sel = scanRes.filterIndexed { i, _ -> pick[i] }
+                if (sel.isEmpty()) return@setPositiveButton
+                confirmReset(sel.map { it.name }) {
+                    run({ for (r in sel) runCatching { diag!!.resetAddr(r.tx, r.rx, r.name) }.onFailure { log("  ${it.message}") } }) {
+                        msg("Reset", "Reset envoye. Attends 10 a 20 s que les ecrans redemarrent.")
+                    }
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun clearDtcs() { if (needEcu()) confirm("Effacer", "Effacer les defauts de ${ecu!!.name} ?") { run({ diag!!.clearDtcs(ecu!!) }) { readDtcs() } } }
@@ -595,12 +619,15 @@ class MainActivity : Activity() {
         }))
         val clear = CheckBox(this).apply { text = "Effacer les defauts apres codage"; isChecked = true }
         v.addView(clear)
+        val reset = CheckBox(this).apply { text = "Reset des calculateurs apres codage"; isChecked = prefs.getBoolean("reset_after", true)
+            setOnCheckedChangeListener { _, c -> prefs.edit().putBoolean("reset_after", c).apply() } }
+        v.addView(reset)
         val arr = profiles.load(cur).getJSONArray("boutons")
         for (i in 0 until arr.length()) {
             val b = arr.getJSONObject(i)
             val ready = Profiles.ready(b)
             val steps = b.optJSONArray("etapes")
-            v.addView(btn(b.getString("nom") + if (ready) "" else "  (a remplir)", true) { if (ready) runRecipe(b, clear.isChecked) else fillRecipe(b.getString("nom")) }.apply {
+            v.addView(btn(b.getString("nom") + if (ready) "" else "  (a remplir)", true) { if (ready) runRecipe(b, clear.isChecked, reset.isChecked) else fillRecipe(b.getString("nom")) }.apply {
                 paint(this, if (ready) C.RAPIDES[i % C.RAPIDES.size] else Color.parseColor("#3A3F46"), 14)
                 setTextColor(if (ready) Color.WHITE else C.GRIS); minHeight = dp(66)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(10), 0, 0) })
@@ -623,7 +650,7 @@ class MainActivity : Activity() {
         }.setNegativeButton("Annuler", null).show()
     }
 
-    private fun runRecipe(b: JSONObject, clearAfter: Boolean) {
+    private fun runRecipe(b: JSONObject, clearAfter: Boolean, resetAfter: Boolean = false) {
         if (!needLink()) return
         val st = b.getJSONArray("etapes")
         val detail = (0 until st.length()).joinToString("\n") { "- ${st.getJSONObject(it).optString("parametre")} = ${st.getJSONObject(it).optString("valeur")}" }
@@ -637,7 +664,10 @@ class MainActivity : Activity() {
                     diag!!.writeParam(x, s.getString("parametre"), s.getString("valeur"))
                 }
                 if (clearAfter) for (x in ecus.values) runCatching { diag!!.clearDtcs(x) }.onFailure { log("Effacement defauts ${x.name} : ${it.message}") }
-            }) { msg("Termine", "\"${b.getString("nom")}\" termine.\nCoupe le contact 30 s puis remets-le.") }
+                if (resetAfter) for (x in ecus.values) runCatching { diag!!.reset(x) }.onFailure { log("Reset ${x.name} : ${it.message}") }
+            }) { msg("Termine", "\"${b.getString("nom")}\" termine.\n" + if (resetAfter)
+                "Les calculateurs modifies redemarrent (10 a 20 s). Si ce n'est pas pris en compte : RESET du multimedia (onglet Scan), sinon coupe le contact 3 min."
+                else "Coupe le contact 30 s puis remets-le (ou RESET dans l'onglet Scan).") }
         }
     }
 

@@ -105,3 +105,12 @@ LIMITES
 - Les codes defauts sont affiches au format brut (ex B1A01-13) : regarde leur libelle dans PyRen.
 
 Logiciel fourni sans garantie, licence GPL-3 (logique de decodage reprise de DDT4All).
+
+
+RESET DES CALCULATEURS (sans couper le contact)
+-----------------------------------------------
+- Onglet Scan : selectionne un ou plusieurs calculateurs (Ctrl + clic, ex : tableau de bord + multimedia)
+  puis "RESET calculateur(s) selectionne(s)". Ils redemarrent en 10 a 20 s.
+- Onglet Calculateur : bouton "RESET" pour le calculateur charge.
+- Boutons rapides : case "Reset des calculateurs apres codage" (cochee par defaut).
+- Moteur coupe, contact mis. Si un calculateur refuse le reset, coupe le contact 3 min comme avant.

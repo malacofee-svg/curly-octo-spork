@@ -220,6 +220,8 @@ class FakeElm:
             return '50' + c[2:4] + '003201F4'
         if c.startswith('3E'):
             return '7E00'
+        if c.startswith('11'):
+            return '51' + c[2:4]
         if c in self.IDENT:
             return '62' + c[2:6] + self.IDENT[c]
         if c.startswith('22'):
